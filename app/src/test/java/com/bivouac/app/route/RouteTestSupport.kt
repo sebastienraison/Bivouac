@@ -1,0 +1,133 @@
+package com.bivouac.app.route
+
+import com.bivouac.app.data.model.TrackPoint
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * RIC-23 : répartiteur à la main, mono-fil, pour les tests du brouillon. Rien ne s'exécute tant que
+ * le test n'appelle pas [runAll] : l'ordre des événements (action, réponse du service, annulation)
+ * est entièrement dans la main du test, sans horloge ni attente réelle.
+ */
+class ManualDispatcher : CoroutineDispatcher() {
+    private val queue = ArrayDeque<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue.addLast(block)
+    }
+
+    fun runAll() {
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
+}
+
+/**
+ * RIC-23 : faux service de routage. Chaque appel reste en suspens jusqu'à ce que le test y réponde
+ * ([Call.succeed], [Call.fail]) : c'est le « délai contrôlé ». [Call.cancelled] dit si l'appelant a
+ * abandonné l'appel pendant l'attente.
+ */
+class FakeRoutingEngine : RoutingEngine {
+
+    class Call(val from: RoutePoint, val to: RoutePoint, val straight: Boolean) {
+        internal val reply = CompletableDeferred<RoutingResult>()
+        var cancelled = false
+            internal set
+
+        /** Géométrie : départ, un point intermédiaire (sauf en ligne droite), arrivée. */
+        fun succeed(elevationFrom: Double = 1000.0, elevationTo: Double = 1100.0) {
+            reply.complete(RoutingResult.Success(geometry(from, to, straight, elevationFrom, elevationTo)))
+        }
+
+        fun fail(result: RoutingResult) {
+            reply.complete(result)
+        }
+    }
+
+    val calls = mutableListOf<Call>()
+    var bindCount = 0
+    var unbindCount = 0
+
+    override fun bind(): EngineAvailability {
+        bindCount++
+        return EngineAvailability.BOUND
+    }
+
+    override fun unbind() {
+        unbindCount++
+    }
+
+    override suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult {
+        val call = Call(from, to, straight)
+        calls += call
+        try {
+            return call.reply.await()
+        } catch (e: CancellationException) {
+            call.cancelled = true
+            throw e
+        }
+    }
+
+    fun pending(): List<Call> = calls.filter { !it.reply.isCompleted && !it.cancelled }
+
+    companion object {
+        fun geometry(from: RoutePoint, to: RoutePoint, straight: Boolean, eFrom: Double, eTo: Double): List<TrackPoint> {
+            val start = TrackPoint(from.latitude, from.longitude, eFrom, null)
+            val end = TrackPoint(to.latitude, to.longitude, eTo, null)
+            if (straight) return listOf(start, end)
+            val mid = TrackPoint(
+                (from.latitude + to.latitude) / 2 + 0.001,
+                (from.longitude + to.longitude) / 2,
+                (eFrom + eTo) / 2 + 50.0,
+                null,
+            )
+            return listOf(start, mid, end)
+        }
+    }
+}
+
+/** Faux service qui répond aussitôt, sans suspendre : pour les tests de ViewModel. */
+class ImmediateRoutingEngine : RoutingEngine {
+    var calls = 0
+    var unbindCount = 0
+
+    override fun bind() = EngineAvailability.BOUND
+
+    override fun unbind() {
+        unbindCount++
+    }
+
+    override suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult {
+        calls++
+        return RoutingResult.Success(FakeRoutingEngine.geometry(from, to, straight, 1000.0, 1100.0))
+    }
+}
+
+/** Points génériques, sans rapport avec une rando réelle. */
+object Pts {
+    val A = RoutePoint(45.00, 6.00)
+    val B = RoutePoint(45.01, 6.00)
+    val C = RoutePoint(45.01, 6.01)
+    val D = RoutePoint(45.00, 6.01)
+    val E = RoutePoint(45.005, 6.005)
+}
+
+class ControllerHarness {
+    val dispatcher = ManualDispatcher()
+    val engine = FakeRoutingEngine()
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    val controller = RouteDraftController(engine, scope)
+    val draft: RouteDraft get() = controller.draft.value
+
+    fun run() = dispatcher.runAll()
+
+    /** Répond à tous les appels en suspens, puis laisse tout s'appliquer. */
+    fun succeedAll() {
+        run()
+        engine.pending().forEach { it.succeed() }
+        run()
+    }
+}
