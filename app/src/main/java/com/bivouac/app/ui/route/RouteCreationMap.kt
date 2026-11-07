@@ -7,15 +7,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -98,7 +98,7 @@ internal fun RouteCreationMap(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val density = context.resources.displayMetrics.density
+    val density = LocalDensity.current.density
     val mapView = remember {
         MapView(context).apply {
             setTileSource(selectedLayer.tileSource)
@@ -122,7 +122,7 @@ internal fun RouteCreationMap(
     latest.callbacks = callbacks
 
     val lastLayer = remember { mutableStateOf(selectedLayer) }
-    val lastRecenterSignal = remember { mutableStateOf(recenterSignal) }
+    val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
     val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density) }
 
     val coroutineScope = rememberCoroutineScope()
@@ -186,8 +186,8 @@ internal fun RouteCreationMap(
                     lastLayer.value = selectedLayer
                 }
                 renderRoute(view, draft, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value)
-                if (recenterSignal != lastRecenterSignal.value) {
-                    lastRecenterSignal.value = recenterSignal
+                if (recenterSignal != lastRecenterSignal.intValue) {
+                    lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
                         fitToTrack(view, draft.points.map { GeoPoint(it.latitude, it.longitude) }, Int.MAX_VALUE)
                     }
