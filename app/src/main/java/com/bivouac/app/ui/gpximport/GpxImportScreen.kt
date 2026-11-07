@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -447,21 +448,45 @@ fun GpxImportScreen(
                             bottomSheetScaffoldState.bottomSheetState.targetValue == SheetValue.PartiallyExpanded
                     }
                 }
-                ExtendedFloatingActionButton(
-                    onClick = onOpenClick,
-                    expanded = expanded,
-                    icon = {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = if (expanded) null else stringResource(R.string.gpximport_open_track_button),
-                        )
-                    },
-                    text = { Text(stringResource(R.string.gpximport_open_track_button)) },
+                // RIC-23 : « Créer un parcours » au-dessus de « Ouvrir une trace », même condition de
+                // repli. Largeur commune : la colonne prend la largeur intrinsèque du plus large des
+                // deux, chaque bouton la remplit (repliés, tous deux restent à la taille d'une icône).
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(16.dp),
-                )
+                        .padding(16.dp)
+                        .width(IntrinsicSize.Max),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = onCreateRouteClick,
+                        expanded = expanded,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        icon = {
+                            Icon(
+                                Icons.Default.AddLocationAlt,
+                                contentDescription = if (expanded) null else stringResource(R.string.route_create_button),
+                            )
+                        },
+                        text = { Text(stringResource(R.string.route_create_button)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = onOpenClick,
+                        expanded = expanded,
+                        icon = {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = if (expanded) null else stringResource(R.string.gpximport_open_track_button),
+                            )
+                        },
+                        text = { Text(stringResource(R.string.gpximport_open_track_button)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     } else {
