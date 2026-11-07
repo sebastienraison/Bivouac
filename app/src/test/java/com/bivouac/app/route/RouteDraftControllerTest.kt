@@ -105,7 +105,7 @@ class RouteDraftControllerTest {
 
     @Test
     fun insertIntoAStraightLegKeepsStraightOnBothHalves() {
-        // Choix provisoire du lot A (question ouverte au rapport) : les deux moitiés héritent.
+        // Q44, décision de Seb du 07/11 : un point inséré dans un tronçon droit donne deux tronçons droits.
         val h = ControllerHarness()
         listOf(A, B).forEach { h.controller.addPoint(it) }
         h.controller.setLegMode(0, LegMode.STRAIGHT)
@@ -251,6 +251,82 @@ class RouteDraftControllerTest {
         h.controller.undo()
         assertEquals(listOf(A, B), h.draft.points)
         assertFalse(h.draft.isLoop)
+    }
+
+    // --- Boucle fermée : un seul point départ-arrivée (Q45), pas de prolongement (Q46) ---
+
+    private fun closedLoop(): ControllerHarness {
+        val h = ControllerHarness()
+        listOf(A, B, C).forEach { h.controller.addPoint(it) }
+        h.controller.closeLoop()
+        h.succeedAll()
+        assertTrue(h.draft.isLoop)
+        return h
+    }
+
+    @Test
+    fun addPointIsRefusedOnAClosedLoopAndPushesNothing() {
+        val h = closedLoop()
+        val before = h.draft
+        assertFalse(h.controller.addPoint(E))
+        assertEquals(before, h.draft)
+        h.controller.undo() // annule la fermeture, pas une pose refusée
+        assertEquals(listOf(A, B, C), h.draft.points)
+        assertTrue("rouverte : on peut prolonger", h.controller.addPoint(E))
+    }
+
+    @Test
+    fun movingTheStartOrTheEndOfALoopMovesBothAndKeepsItClosed() {
+        for (index in listOf(0, 3)) {
+            val h = closedLoop()
+            val middle = h.draft.legs[1]
+            val n = h.engine.calls.size
+            assertTrue(h.controller.movePoint(index, E))
+            assertEquals(listOf(E, B, C, E), h.draft.points)
+            assertTrue(h.draft.isLoop)
+            assertSame("le tronçon du milieu est conservé", middle, h.draft.legs[1])
+            h.run()
+            assertEquals(
+                "premier et dernier tronçons recalculés, rien d'autre",
+                listOf(E to B, C to E),
+                h.engine.calls.drop(n).map { it.from to it.to },
+            )
+            h.succeedAll()
+            assertEquals(listOf(true, true, true), computed(h.draft))
+
+            h.controller.undo() // une seule annulation défait tout le déplacement
+            assertEquals(listOf(A, B, C, A), h.draft.points)
+            assertTrue(h.draft.isLoop)
+            assertEquals(listOf(true, true, true), computed(h.draft))
+        }
+    }
+
+    @Test
+    fun movingAnInteriorPointOfALoopTouchesOnlyItsTwoLegs() {
+        val h = closedLoop()
+        val n = h.engine.calls.size
+        assertTrue(h.controller.movePoint(1, E))
+        assertEquals(listOf(A, E, C, A), h.draft.points)
+        h.run()
+        assertEquals(listOf(A to E, E to C), h.engine.calls.drop(n).map { it.from to it.to })
+    }
+
+    @Test
+    fun deletingTheStartOrTheEndOfALoopRemovesTheClosingPointAndReopensIt() {
+        for (index in listOf(0, 3)) {
+            val h = closedLoop()
+            val n = h.engine.calls.size
+            assertTrue(h.controller.deletePoint(index))
+            assertEquals(listOf(A, B, C), h.draft.points)
+            assertFalse(h.draft.isLoop)
+            assertEquals(listOf(true, true), computed(h.draft))
+            h.run()
+            assertEquals("aucun calcul : le tronçon de fermeture disparaît", n, h.engine.calls.size)
+
+            h.controller.undo()
+            assertEquals(listOf(A, B, C, A), h.draft.points)
+            assertTrue(h.draft.isLoop)
+        }
     }
 
     // --- Obsolescence ---

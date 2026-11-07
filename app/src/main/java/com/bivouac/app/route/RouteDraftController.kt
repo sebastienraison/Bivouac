@@ -47,9 +47,13 @@ class RouteDraftController(
 
     // --- Actions (chacune annulable ; false = refusée, rien n'a changé, rien n'est empilé) ---
 
-    /** Pose un point à la fin ; à partir du 2e, un tronçon par les sentiers le relie au précédent. */
+    /**
+     * Pose un point à la fin ; à partir du 2e, un tronçon par les sentiers le relie au précédent.
+     * Refusé quand la boucle est fermée (Q46) : pour prolonger, on annule la fermeture.
+     */
     fun addPoint(point: RoutePoint): Boolean {
         val d = _draft.value
+        if (d.isLoop) return false
         commit(
             if (d.points.isEmpty()) {
                 RouteDraft(listOf(point), emptyList())
@@ -62,7 +66,7 @@ class RouteDraftController(
 
     /**
      * Insère [point] dans le tronçon [legIndex], qui devient deux tronçons recalculés.
-     * Les deux moitiés gardent le mode du tronçon coupé (choix provisoire, voir le rapport du lot A).
+     * Les deux moitiés gardent le mode du tronçon coupé (Q44, décision de Seb du 07/11 : un point inséré dans un tronçon droit donne deux tronçons droits).
      */
     fun insertPoint(legIndex: Int, point: RoutePoint): Boolean {
         val d = _draft.value
@@ -76,14 +80,30 @@ class RouteDraftController(
         return true
     }
 
-    /** Déplace le point [index] ; ses tronçons voisins (un ou deux) sont recalculés, mode gardé. */
+    /**
+     * Déplace le point [index] ; ses tronçons voisins (un ou deux) sont recalculés, mode gardé.
+     * Boucle fermée (Q45) : le départ et l'arrivée ne font qu'un seul point pour l'utilisateur,
+     * déplacer l'un déplace les deux, le premier et le dernier tronçon sont recalculés, la boucle
+     * reste fermée, et l'action s'annule en une fois.
+     */
     fun movePoint(index: Int, point: RoutePoint): Boolean {
         val d = _draft.value
         if (index !in d.points.indices || d.points[index] == point) return false
-        val points = d.points.toMutableList().apply { set(index, point) }
+        val last = d.points.lastIndex
+        val moved = d.isLoop && (index == 0 || index == last)
+        val points = d.points.toMutableList().apply {
+            set(index, point)
+            if (moved) {
+                set(0, point)
+                set(last, point)
+            }
+        }
         val legs = d.legs.toMutableList()
-        if (index - 1 >= 0) legs[index - 1] = newLeg(legs[index - 1].mode)
-        if (index < legs.size) legs[index] = newLeg(legs[index].mode)
+        val touched = if (moved) listOf(0, last) else listOf(index)
+        for (p in touched) {
+            if (p - 1 >= 0) legs[p - 1] = newLeg(legs[p - 1].mode)
+            if (p < legs.size) legs[p] = newLeg(legs[p].mode)
+        }
         commit(RouteDraft(points, legs))
         return true
     }
@@ -91,10 +111,13 @@ class RouteDraftController(
     /**
      * Supprime le point [index]. Point intérieur : ses deux tronçons voisins deviennent un seul,
      * recalculé, par les sentiers. Extrémité : son tronçon disparaît avec lui.
+     * Boucle fermée (Q45) : supprimer le départ ou l'arrivée, qui ne font qu'un pour l'utilisateur,
+     * retire le point de fermeture (le dernier) avec son tronçon ; la boucle est rouverte.
      */
-    fun deletePoint(index: Int): Boolean {
+    fun deletePoint(rawIndex: Int): Boolean {
         val d = _draft.value
-        if (index !in d.points.indices) return false
+        if (rawIndex !in d.points.indices) return false
+        val index = if (d.isLoop && rawIndex == 0) d.points.lastIndex else rawIndex
         val points = d.points.toMutableList().apply { removeAt(index) }
         val legs = when {
             d.legs.isEmpty() -> emptyList()
