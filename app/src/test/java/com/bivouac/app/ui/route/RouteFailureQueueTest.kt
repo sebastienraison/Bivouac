@@ -3,6 +3,7 @@ package com.bivouac.app.ui.route
 import com.bivouac.app.route.ControllerHarness
 import com.bivouac.app.route.LegState
 import com.bivouac.app.route.Pts
+import com.bivouac.app.route.RoutePoint
 import com.bivouac.app.route.RoutingResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -10,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** RIC-23 : un dialogue BRouter par tronçon et par échec, jamais répété pour le même tronçon. */
+/** RIC-23 : un dialogue BRouter par cause d'échec, jamais répété tant que la cause dure. */
 class RouteFailureQueueTest {
 
     private fun harnessWithThreeLegs(): ControllerHarness {
@@ -41,7 +42,7 @@ class RouteFailureQueueTest {
     }
 
     @Test
-    fun oneDialogPerFailedLegShownOneAtATime() {
+    fun oneDialogPerDistinctCauseShownOneAtATime() {
         val h = harnessWithThreeLegs()
         h.engine.calls[0].fail(RoutingResult.MissingTile("E5_N45"))
         h.engine.calls[1].succeed()
@@ -54,6 +55,39 @@ class RouteFailureQueueTest {
         val second = queue.head(h.draft)!!
         assertEquals(2, second.legIndex)
         assertEquals(RoutingResult.OtherError("x"), second.result)
+        queue = queue.dismiss(second.legId)
+        assertNull(queue.head(h.draft))
+    }
+
+    @Test
+    fun fiveNotReadyLegsGiveASingleAnnouncement() {
+        val h = ControllerHarness()
+        listOf(Pts.A, Pts.B, Pts.C, Pts.D, RoutePoint(45.02, 6.02), RoutePoint(45.03, 6.03)).forEach { h.controller.addPoint(it) }
+        h.run()
+        assertEquals(5, h.draft.legs.size)
+        h.engine.calls.forEach { it.fail(RoutingResult.NotReady) }
+        h.run()
+        var queue = FailureQueue().update(h.draft)
+        val failure = queue.head(h.draft)
+        assertNotNull(failure)
+        queue = queue.dismiss(failure!!.legId)
+        assertNull("les quatre autres sont considérés comme annoncés", queue.head(h.draft))
+        assertNull(queue.update(h.draft).head(h.draft))
+    }
+
+    @Test
+    fun twoDifferentMissingTilesGiveTwoAnnouncements() {
+        val h = harnessWithThreeLegs()
+        h.engine.calls[0].fail(RoutingResult.MissingTile("E5_N45"))
+        h.engine.calls[1].fail(RoutingResult.MissingTile("E10_N45"))
+        h.engine.calls[2].fail(RoutingResult.MissingTile("E5_N45"))
+        h.run()
+        var queue = FailureQueue().update(h.draft)
+        val first = queue.head(h.draft)!!
+        assertEquals(RoutingResult.MissingTile("E5_N45"), first.result)
+        queue = queue.dismiss(first.legId)
+        val second = queue.head(h.draft)!!
+        assertEquals(RoutingResult.MissingTile("E10_N45"), second.result)
         queue = queue.dismiss(second.legId)
         assertNull(queue.head(h.draft))
     }
