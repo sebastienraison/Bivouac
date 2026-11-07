@@ -215,7 +215,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     fun confirmNameDialog(name: String) {
         val request = _nameDialogRequest.value ?: return
         _nameDialogRequest.value = null
-        val trimmed = name.trim().ifBlank { "Trace" }
+        val trimmed = normalizedTrackName(name)
         when (request.purpose) {
             // A rename is just a save under the existing id with a new name: no separate
             // persistence path needed.
@@ -245,25 +245,38 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _nameDialogRequest.value = null
     }
 
+    // RIC-23 : partagé avec openCreatedRoute, pour qu'un parcours créé se nomme exactement comme une
+    // trace ouverte puis enregistrée par le dialogue.
+    private fun normalizedTrackName(name: String): String = name.trim().ifBlank { "Trace" }
+
     // Overwrites the current banked entry (currentBankedId != null) or creates a new one.
     private fun saveToBank(name: String, thenClose: Boolean = false) {
         val state = _uiState.value as? GpxImportUiState.Loaded ?: return
         val points = _bivouacPoints.value
+        viewModelScope.launch { writeToBank(state, points, name, thenClose) }
+    }
+
+    // RIC-23 : corps de saveToBank, extrait tel quel pour que openCreatedRoute l'attende dans sa
+    // propre coroutine (sous le verrou d'import) au lieu d'en lancer une autre.
+    private suspend fun writeToBank(
+        state: GpxImportUiState.Loaded,
+        points: List<BivouacPoint>,
+        name: String,
+        thenClose: Boolean,
+    ) {
         val renamedTrack = state.track.copy(name = name)
-        viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) {
-                bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
-            }
-            _currentBankedId.value = id
-            _uiState.value = state.copy(track = renamedTrack)
-            _dirty.value = false
-            // RIC-135 : synchronise l'auto-save avec ce lien tout de suite, sans attendre une
-            // prochaine modif : sinon un kill de l'app juste après cette sauvegarde restaure une
-            // session encore "détachée" au prochain lancement.
-            persistCurrentState()
-            refreshBankedTraces()
-            if (thenClose) performClose()
+        val id = withContext(Dispatchers.IO) {
+            bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
         }
+        _currentBankedId.value = id
+        _uiState.value = state.copy(track = renamedTrack)
+        _dirty.value = false
+        // RIC-135 : synchronise l'auto-save avec ce lien tout de suite, sans attendre une
+        // prochaine modif : sinon un kill de l'app juste après cette sauvegarde restaure une
+        // session encore "détachée" au prochain lancement.
+        persistCurrentState()
+        refreshBankedTraces()
+        if (thenClose) performClose()
     }
 
     // Always creates a new entry (new id) and switches the current session onto it.
@@ -498,7 +511,31 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
      * loadDuplicate(), ne peut jamais écraser une trace en cours d'édition : d'où le verrou pris
      * AVANT de rien remettre à zéro.
      */
-    fun importGpx(resolver: ContentResolver, uri: Uri) {
+    fun importGpx(resolver: ContentResolver, uri: Uri) = loadNewTrack(saveAs = null) {
+        resolver.openInputStream(uri)?.use { GpxParser.parse(it) }
+            // i18n-ok : message d'exception technique, attrapé plus bas dans loadNewTrack et
+            // remplacé à l'écran par journal_error_track_unreadable. Il ne remonte qu'au logcat,
+            // il n'a pas à être traduit (RIC-191).
+            ?: throw IOException("Impossible d'ouvrir le fichier sélectionné")
+    }
+
+    /**
+     * RIC-23 : un parcours tracé à l'écran de création (lot B) entre en Planification par le même
+     * chemin qu'un GPX ouvert puis enregistré par le dialogue de nommage (FIRST_SAVE) : même
+     * verrou, état Loaded, persistance de la session, puis enregistrement en banque sous [name],
+     * normalisé comme au dialogue. Même précondition qu'[importGpx] : appelée quand rien n'est
+     * ouvert (Idle ou Error) ; une trace ouverte serait remplacée sans confirmation, comme par
+     * importGpx (question ouverte au rapport du lot A).
+     */
+    fun openCreatedRoute(track: HikeTrack, name: String) =
+        loadNewTrack(saveAs = normalizedTrackName(name)) { track }
+
+    /**
+     * Corps commun d'[importGpx] et d'[openCreatedRoute]. [read] s'exécute hors du fil principal ;
+     * [saveAs] non nul enregistre aussitôt la trace chargée en banque sous ce nom, dans la même
+     * coroutine, avant de relâcher le verrou.
+     */
+    private fun loadNewTrack(saveAs: String?, read: () -> HikeTrack) {
         if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
             _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
             return
@@ -511,11 +548,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
-                        val track = resolver.openInputStream(uri)?.use { GpxParser.parse(it) }
-                            // i18n-ok : message d'exception technique, attrapé six lignes plus bas
-                            // et remplacé à l'écran par journal_error_track_unreadable. Il ne
-                            // remonte qu'au logcat, il n'a pas à être traduit (RIC-191).
-                            ?: throw IOException("Impossible d'ouvrir le fichier sélectionné")
+                        val track = read()
                         // Aucun bivouac à l'import, donc aucune coupure : même appel que
                         // computeTotalStats avec une liste vide.
                         track to computeTotalStats(track.points, emptyList())
@@ -529,6 +562,8 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
                     },
                 )
                 persistCurrentStateNow()
+                val loaded = _uiState.value as? GpxImportUiState.Loaded
+                if (saveAs != null && loaded != null) writeToBank(loaded, _bivouacPoints.value, saveAs, thenClose = false)
             } finally {
                 ExclusiveOperations.finish(ExclusiveOperation.PLANIFICATION_IMPORT)
             }
