@@ -1,0 +1,235 @@
+package com.bivouac.app.route
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * RIC-23 : construit le brouillon d'un parcours, action par action, et fait calculer ses tronçons.
+ *
+ * **Confinement** : toutes les méthodes s'appellent depuis un seul fil, celui de [scope] (le fil
+ * principal, via viewModelScope). L'état n'est lu et écrit que là ; c'est ce qui rend atomiques le
+ * contrôle et l'écriture d'un résultat ci-dessous.
+ *
+ * **Anti-obsolescence** : chaque tronçon porte un [RouteLeg.id] unique, jamais réutilisé, et ses
+ * extrémités comme son mode sont fixés pour la vie de cet id (toute action qui les change crée un
+ * tronçon d'id neuf). Un calcul est lancé POUR un id, et son résultat n'est écrit que si l'état
+ * courant contient encore un tronçon de cet id, en calcul ; sinon il est jeté. Un résultat écrit
+ * est donc toujours la géométrie exacte des deux points et du mode affichés. Deux protections
+ * indépendantes :
+ * 1. après chaque action, les calculs des tronçons qui ne sont plus dans l'état sont annulés
+ *    ([syncJobs]) ; une coroutine annulée ne reprend jamais après son point de suspension, même si
+ *    l'appel au service, lui, va au bout ;
+ * 2. même si un résultat arrivait quand même, le contrôle par id dans [applyResult] le rejette.
+ *
+ * **Annulation** : une pile d'états complets (géométrie comprise, partagée entre états, donc peu
+ * coûteuse), sans limite. Annuler restaure l'état d'avant la dernière action ; seuls les tronçons
+ * qui y étaient encore en calcul sont relancés.
+ */
+class RouteDraftController(
+    private val engine: RoutingEngine,
+    private val scope: CoroutineScope,
+) {
+    private val _draft = MutableStateFlow(RouteDraft.EMPTY)
+    val draft: StateFlow<RouteDraft> = _draft.asStateFlow()
+
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+
+    private val history = ArrayList<RouteDraft>()
+    private val jobs = HashMap<Long, Job>()
+    private var nextLegId = 1L
+
+    // --- Actions (chacune annulable ; false = refusée, rien n'a changé, rien n'est empilé) ---
+
+    /** Pose un point à la fin ; à partir du 2e, un tronçon par les sentiers le relie au précédent. */
+    fun addPoint(point: RoutePoint): Boolean {
+        val d = _draft.value
+        commit(
+            if (d.points.isEmpty()) {
+                RouteDraft(listOf(point), emptyList())
+            } else {
+                RouteDraft(d.points + point, d.legs + newLeg(LegMode.TRAILS))
+            },
+        )
+        return true
+    }
+
+    /**
+     * Insère [point] dans le tronçon [legIndex], qui devient deux tronçons recalculés.
+     * Les deux moitiés gardent le mode du tronçon coupé (choix provisoire, voir le rapport du lot A).
+     */
+    fun insertPoint(legIndex: Int, point: RoutePoint): Boolean {
+        val d = _draft.value
+        val leg = d.legs.getOrNull(legIndex) ?: return false
+        val points = d.points.toMutableList().apply { add(legIndex + 1, point) }
+        val legs = d.legs.toMutableList().apply {
+            set(legIndex, newLeg(leg.mode))
+            add(legIndex + 1, newLeg(leg.mode))
+        }
+        commit(RouteDraft(points, legs))
+        return true
+    }
+
+    /** Déplace le point [index] ; ses tronçons voisins (un ou deux) sont recalculés, mode gardé. */
+    fun movePoint(index: Int, point: RoutePoint): Boolean {
+        val d = _draft.value
+        if (index !in d.points.indices || d.points[index] == point) return false
+        val points = d.points.toMutableList().apply { set(index, point) }
+        val legs = d.legs.toMutableList()
+        if (index - 1 >= 0) legs[index - 1] = newLeg(legs[index - 1].mode)
+        if (index < legs.size) legs[index] = newLeg(legs[index].mode)
+        commit(RouteDraft(points, legs))
+        return true
+    }
+
+    /**
+     * Supprime le point [index]. Point intérieur : ses deux tronçons voisins deviennent un seul,
+     * recalculé, par les sentiers. Extrémité : son tronçon disparaît avec lui.
+     */
+    fun deletePoint(index: Int): Boolean {
+        val d = _draft.value
+        if (index !in d.points.indices) return false
+        val points = d.points.toMutableList().apply { removeAt(index) }
+        val legs = when {
+            d.legs.isEmpty() -> emptyList()
+            index == 0 -> d.legs.drop(1)
+            index == d.points.lastIndex -> d.legs.dropLast(1)
+            else -> d.legs.subList(0, index - 1) + newLeg(LegMode.TRAILS) + d.legs.subList(index + 1, d.legs.size)
+        }
+        commit(RouteDraft(points, legs))
+        return true
+    }
+
+    /** Ligne droite ([LegMode.STRAIGHT]) ou sentiers ([LegMode.TRAILS]) sur le tronçon [legIndex]. */
+    fun setLegMode(legIndex: Int, mode: LegMode): Boolean {
+        val d = _draft.value
+        val leg = d.legs.getOrNull(legIndex) ?: return false
+        if (leg.mode == mode) return false
+        commit(RouteDraft(d.points, d.legs.toMutableList().apply { set(legIndex, newLeg(mode)) }))
+        return true
+    }
+
+    /**
+     * Ferme la boucle : pose un dernier point exactement sur le départ. Permis quand ce point est
+     * le 3e ou au-delà ([RouteDraft.canCloseLoop]). Décider qu'un appui « tombe sur le départ »
+     * appartient à l'écran (seuil en pixels).
+     */
+    fun closeLoop(): Boolean {
+        val d = _draft.value
+        if (!d.canCloseLoop) return false
+        return addPoint(d.points.first())
+    }
+
+    /** Défait la dernière action, quelle qu'elle soit. */
+    fun undo(): Boolean {
+        if (history.isEmpty()) return false
+        _draft.value = history.removeAt(history.lastIndex)
+        _canUndo.value = history.isNotEmpty()
+        syncJobs()
+        return true
+    }
+
+    // --- Hors pile d'annulation ---
+
+    /**
+     * Relance les tronçons en échec (au retour de BRouter, profils extraits ou carré téléchargé).
+     * Pas une action : rien n'est empilé. Même id : extrémités et mode n'ont pas changé.
+     */
+    fun retryFailedLegs(): Boolean {
+        val d = _draft.value
+        if (d.legs.none { it.state is LegState.Failed }) return false
+        _draft.value = d.copy(legs = d.legs.map { if (it.state is LegState.Failed) it.copy(state = LegState.Computing) else it })
+        syncJobs()
+        return true
+    }
+
+    /**
+     * Remplace tout par [skeleton] (restauration après la mort du processus) : tronçons neufs, tous
+     * en calcul, pile d'annulation vide.
+     */
+    fun restore(skeleton: RouteSkeleton) {
+        history.clear()
+        _canUndo.value = false
+        _draft.value = RouteDraft(skeleton.points, skeleton.modes.map { newLeg(it) })
+        syncJobs()
+    }
+
+    // --- Mécanique ---
+
+    private fun newLeg(mode: LegMode) = RouteLeg(nextLegId++, mode, LegState.Computing)
+
+    private fun commit(next: RouteDraft) {
+        history.add(_draft.value)
+        _canUndo.value = true
+        _draft.value = next
+        syncJobs()
+    }
+
+    /**
+     * Aligne les calculs en vol sur l'état courant : annule ceux dont le tronçon n'est plus là (ou
+     * plus en calcul), lance ceux des tronçons en calcul qui n'en ont pas. Les tâches sont toutes
+     * enregistrées AVANT d'être démarrées : avec un répartiteur immédiat (Main.immediate), un
+     * résultat rendu sans suspension s'appliquerait sinon pendant cette boucle, avant que sa tâche
+     * ne soit connue.
+     */
+    private fun syncJobs() {
+        val d = _draft.value
+        val wanted = LinkedHashMap<Long, Int>() // ordre du parcours : les calculs partent dans cet ordre
+        d.legs.forEachIndexed { i, leg -> if (leg.state is LegState.Computing) wanted[leg.id] = i }
+        val stale = jobs.keys.filter { it !in wanted }
+        for (id in stale) jobs.remove(id)?.cancel()
+        val toStart = ArrayList<Job>()
+        for ((id, i) in wanted) {
+            if (id in jobs) continue
+            val from = d.points[i]
+            val to = d.points[i + 1]
+            val straight = d.legs[i].mode == LegMode.STRAIGHT
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                val result = try {
+                    engine.route(from, to, straight)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    RoutingResult.OtherError(e.toString())
+                }
+                if (jobs[id] === coroutineContext[Job]) jobs.remove(id)
+                applyResult(id, result)
+            }
+            jobs[id] = job
+            toStart.add(job)
+        }
+        toStart.forEach { it.start() }
+    }
+
+    /**
+     * Écrit [result] dans le tronçon [legId] si et seulement si l'état courant le contient encore
+     * en calcul. Les états de la pile qui contiennent ce même tronçon non calculé reçoivent aussi
+     * la géométrie : valide par construction (même id, mêmes extrémités, même mode), elle évite un
+     * recalcul si l'on annule jusqu'à eux.
+     */
+    internal fun applyResult(legId: Long, result: RoutingResult) {
+        val d = _draft.value
+        val index = d.legs.indexOfFirst { it.id == legId }
+        if (index < 0 || d.legs[index].state !is LegState.Computing) return
+        val state = if (result is RoutingResult.Success) LegState.Computed(result.points) else LegState.Failed(result)
+        _draft.value = d.withLegState(legId, state, onlyIfComputing = true)
+        if (state is LegState.Computed) {
+            for (h in history.indices) history[h] = history[h].withLegState(legId, state, onlyIfComputing = false)
+        }
+    }
+
+    private fun RouteDraft.withLegState(legId: Long, state: LegState, onlyIfComputing: Boolean): RouteDraft {
+        val i = legs.indexOfFirst { it.id == legId }
+        if (i < 0) return this
+        val leg = legs[i]
+        if (leg.state is LegState.Computed) return this
+        if (onlyIfComputing && leg.state !is LegState.Computing) return this
+        return copy(legs = legs.toMutableList().apply { set(i, leg.copy(state = state)) })
+    }
+}
