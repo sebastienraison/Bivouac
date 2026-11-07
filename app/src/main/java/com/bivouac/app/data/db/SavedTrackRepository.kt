@@ -21,7 +21,7 @@ class SavedTrackRepository(context: Context) {
         PlanificationGpxStore.dir(appContext).mkdirs()
         val relativePath = PlanificationGpxStore.savedRelativePath()
         PlanificationGpxStore.resolve(appContext, relativePath)
-            .writeText(GpxWriter.write(track.points, track.name ?: "Trace"), Charsets.UTF_8)
+            .writeText(GpxWriter.write(track, track.name ?: "Trace"), Charsets.UTF_8)
         val entity = SavedTrackEntity(
             trackName = track.name,
             gpxFilePath = relativePath,

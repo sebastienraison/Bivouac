@@ -12,8 +12,11 @@ import com.bivouac.app.data.model.BivouacPoint
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.gpximport.planificationTotalStats
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 class BankedTrackRepository(context: Context) {
 
@@ -39,7 +42,7 @@ class BankedTrackRepository(context: Context) {
         PlanificationGpxStore.dir(appContext).mkdirs()
         val relativePath = PlanificationGpxStore.bankedRelativePath(entityId)
         PlanificationGpxStore.resolve(appContext, relativePath)
-            .writeText(GpxWriter.write(track.points, name), Charsets.UTF_8)
+            .writeText(GpxWriter.write(track, name), Charsets.UTF_8)
         val entity = BankedTrackEntity(
             id = entityId,
             name = name,
@@ -74,8 +77,28 @@ class BankedTrackRepository(context: Context) {
         val track = file.inputStream().use { GpxParser.parse(it) }
         // Réécrit le fichier existant en place (même chemin) : le <name> embarqué doit rester
         // synchronisé avec le nom affiché, comme avant RIC-97, mais ça ne touche plus la colonne.
-        file.writeText(GpxWriter.write(track.points, name), Charsets.UTF_8)
+        // RIC-23 : la trace relue porte ses points d'appui, réécrits avec elle.
+        file.writeText(GpxWriter.write(track, name), Charsets.UTF_8)
         dao.save(entity.copy(name = name, savedAt = System.currentTimeMillis()))
+    }
+
+    /**
+     * RIC-23 (pour le lot D) : l'entrée [id] porte-t-elle des points d'appui valides, c'est-à-dire
+     * est-ce un parcours créé dans Bivouac qu'on peut rééditer ? Lit et vérifie le fichier comme
+     * [open] (mêmes contrôles, voir GpxParser), hors du fil principal, sans rien charger dans
+     * l'interface. Faux pour une entrée absente ou un fichier illisible.
+     */
+    suspend fun hasRouteAnchors(id: String): Boolean = withContext(Dispatchers.IO) {
+        val entity = dao.get(id) ?: return@withContext false
+        try {
+            PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
+                .inputStream().use { GpxParser.parse(it) }.anchors != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Trace banquée $id illisible, pas de points d'appui", e)
+            false
+        }
     }
 
     suspend fun delete(id: String) {

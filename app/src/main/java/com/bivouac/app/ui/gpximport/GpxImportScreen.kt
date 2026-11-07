@@ -565,7 +565,7 @@ fun GpxImportScreen(
                 },
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
-                    context.startActivity(GpxExporter.openIntent(context, loaded.track.points, name))
+                    context.startActivity(GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors))
                 },
                 onWeatherClick = { point ->
                     val url = MeteoblueLink.forCoordinates(point.latitude, point.longitude)
