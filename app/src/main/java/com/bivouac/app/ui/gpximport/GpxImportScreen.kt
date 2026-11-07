@@ -437,10 +437,9 @@ fun GpxImportScreen(
             }
             // Ancre fixe, identique à celle du Journal : posé sur le tiroir plutôt que suspendu
             // au-dessus (composé après le BottomSheetScaffold, donc dessiné par-dessus lui, y
-            // compris par-dessus son contenu). Une seule trace bankée : le padding bas du tiroir
-            // absorbe le FAB sans toucher la ligne. À partir de deux, le FAB en recouvre
-            // naturellement le haut, jusqu'au premier défilement, même compromis que le Journal
-            // fait déjà avec sa propre liste, pas un cas particulier à coder ici.
+            // compris par-dessus son contenu). Les deux boutons empilés sont repliés en bas à
+            // droite : le padding bas du tiroir (SHEET_BOTTOM_PADDING_WITH_FABS) leur réserve la
+            // place, pour que le menu de la dernière trace reste visible en fin de liste.
             if (uiState is GpxImportUiState.Idle && bankedTraces.isNotEmpty()) {
                 val expanded by remember {
                     derivedStateOf {
@@ -457,7 +456,7 @@ fun GpxImportScreen(
                         .navigationBarsPadding()
                         .padding(16.dp)
                         .width(IntrinsicSize.Max),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(FAB_SPACING),
                     horizontalAlignment = Alignment.End,
                 ) {
                     ExtendedFloatingActionButton(
@@ -688,6 +687,14 @@ fun GpxImportScreen(
     }
 }
 
+// Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur d'un bouton flottant
+// étendu (56 dp) et l'écart de la colonne qui les empile (8 dp) quand les deux boutons de la
+// banque sont affichés (Idle).
+private val SHEET_BOTTOM_PADDING = 40.dp
+private val FAB_HEIGHT = 56.dp
+private val FAB_SPACING = 8.dp
+private val SHEET_BOTTOM_PADDING_WITH_FABS = SHEET_BOTTOM_PADDING + FAB_HEIGHT + FAB_SPACING
+
 // Only Idle/Loading/Error: the Loaded state has its own three-stop drawer (BIV-57), see
 // ThreeStopPlanificationDetail: GpxImportScreen switches away from this BottomSheetScaffold
 // entirely once a track is loaded, so this sheet never needs to represent that state.
@@ -709,7 +716,10 @@ private fun TrackSheetContent(
             .verticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 40.dp)
+            .padding(
+                top = 4.dp,
+                bottom = if (uiState is GpxImportUiState.Idle) SHEET_BOTTOM_PADDING_WITH_FABS else SHEET_BOTTOM_PADDING,
+            )
             .onGloballyPositioned { onSheetTopMeasured(it.positionInRoot().y) },
     ) {
         when (uiState) {
