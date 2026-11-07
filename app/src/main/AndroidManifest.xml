@@ -25,6 +25,14 @@
          la lecture continue sans GPS : dégradée, jamais bloquée. -->
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
 
+    <!-- RIC-23 : depuis Android 11, une application ne voit les autres paquets que s'ils sont
+         déclarés ici. Ce bloc suffit à voir BRouter (btools.routingapp) et à se lier à son service
+         de routage par composant explicite (mesuré au prototype du 07/11 sur le S22, targetSdk 37) ;
+         sans lui, bindService échoue comme si BRouter n'était pas installé. -->
+    <queries>
+        <package android:name="btools.routingapp" />
+    </queries>
+
     <!-- RIC-43 : filesDir partait entièrement dans l'Auto Backup du système, plafonné à 25 Mo par
          app — au-delà, c'est la sauvegarde de l'app ENTIÈRE que le système désactive, en silence.
          Quelques dizaines de photos suffisent. Les deux fichiers de règles excluent donc

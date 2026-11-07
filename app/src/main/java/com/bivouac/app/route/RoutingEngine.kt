@@ -1,0 +1,50 @@
+package com.bivouac.app.route
+
+import com.bivouac.app.data.model.TrackPoint
+
+/** RIC-23 : un point posé par l'utilisateur sur la carte, en degrés WGS84. */
+data class RoutePoint(val latitude: Double, val longitude: Double)
+
+/**
+ * RIC-23 : ce que rend le calcul d'un tronçon. Les quatre refus correspondent aux états de BRouter
+ * établis par le prototype du 07/11 (voir [classifyBRouterResponse]) ; l'écran les traduit en
+ * dialogues, le moteur n'expose aucun texte destiné à l'utilisateur.
+ */
+sealed interface RoutingResult {
+    /** Géométrie du tronçon, extrémités comprises, telle que lue par GpxParser. */
+    data class Success(val points: List<TrackPoint>) : RoutingResult
+
+    /** BRouter absent ou invisible : la liaison au service a été refusée. */
+    data object NotInstalled : RoutingResult
+
+    /** BRouter installé mais jamais ouvert : ses profils ne sont pas encore extraits. */
+    data object NotReady : RoutingResult
+
+    /** Carré de données absent ; [tile] est son nom tel que BRouter le donne (`E5_N45`). */
+    data class MissingTile(val tile: String) : RoutingResult
+
+    /** Tout autre refus ; [message] est le texte brut, non traduit. */
+    data class OtherError(val message: String) : RoutingResult
+}
+
+/** RIC-23 : état de la liaison au service, au moment où l'appelant la demande. */
+enum class EngineAvailability { NOT_INSTALLED, NOT_BINDABLE, BOUND }
+
+/**
+ * RIC-23 : le service de routage, abstrait pour que le brouillon se teste sans appareil.
+ *
+ * Le cycle de vie appartient à l'appelant : [bind] à l'ouverture de l'écran de création (et de
+ * nouveau au retour du magasin d'applications), [unbind] à sa fermeture. [route] ne lie rien
+ * lui-même.
+ */
+interface RoutingEngine {
+    fun bind(): EngineAvailability
+
+    fun unbind()
+
+    /**
+     * Calcule le tronçon de [from] à [to] : par les sentiers, ou en ligne droite si [straight].
+     * Suspend sans bloquer l'appelant ; annulable tant que le calcul n'a pas commencé.
+     */
+    suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult
+}

@@ -308,6 +308,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // RIC-23 : client du service de routage de BRouter, par son interface AIDL
+        // (src/main/aidl/btools/routingapp/IBRouterService.aidl). AGP 8+ ne compile plus l'AIDL
+        // sans cette ligne.
+        aidl = true
     }
     // RIC-187 (lot 0 du chantier i18n RIC-24) : deux contentDescription de l'inventaire
     // (planification_bivouac_count_description, journal_list_bivouac_nights_description) sont
