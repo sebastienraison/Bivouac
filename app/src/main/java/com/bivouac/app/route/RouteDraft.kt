@@ -2,7 +2,9 @@ package com.bivouac.app.route
 
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.AnchorNext
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.RouteAnchor
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.gpximport.planificationTotalStats
 import java.io.ByteArrayInputStream
@@ -13,6 +15,16 @@ import java.io.IOException
 
 /** RIC-23 : comment un tronçon relie ses deux points. */
 enum class LegMode { TRAILS, STRAIGHT }
+
+internal fun LegMode.toAnchorNext(): AnchorNext = when (this) {
+    LegMode.TRAILS -> AnchorNext.TRAIL
+    LegMode.STRAIGHT -> AnchorNext.STRAIGHT
+}
+
+internal fun AnchorNext.toLegMode(): LegMode = when (this) {
+    AnchorNext.TRAIL -> LegMode.TRAILS
+    AnchorNext.STRAIGHT -> LegMode.STRAIGHT
+}
 
 /** RIC-23 : où en est le calcul d'un tronçon. */
 sealed interface LegState {
@@ -60,19 +72,47 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
      * la même position (latitude et longitude identiques) que le dernier du tronçon précédent.
      * Null tant qu'un tronçon est en calcul ou en échec.
      */
-    fun assembledPoints(): List<TrackPoint>? {
+    fun assembledPoints(): List<TrackPoint>? = assemble()?.points
+
+    /**
+     * La trace finale, remise à la Planification ; null si l'assemblage est refusé.
+     *
+     * RIC-23 (lot C) : elle porte ses points d'appui, un par point du brouillon : position posée,
+     * mode du tronçon qui suit, et indice dans les points assemblés. Le premier est sur l'indice 0 ;
+     * le point `i` suivant est sur le DERNIER point du tronçon qui y arrive, que la jonction ait été
+     * fusionnée (c'est alors aussi le premier du tronçon suivant) ou non (le tronçon suivant
+     * commence juste après). Voir [fromHikeTrack] pour le retour. Si ces indices ne respectent pas
+     * les invariants (tronçon d'un seul point, par exemple), la trace est ordinaire, sans point
+     * d'appui ([HikeTrack]).
+     */
+    fun toHikeTrack(name: String): HikeTrack? {
+        val assembly = assemble() ?: return null
+        val anchors = points.mapIndexed { i, p ->
+            RouteAnchor(
+                pointIndex = if (i == 0) 0 else assembly.legEnds[i - 1],
+                latitude = p.latitude,
+                longitude = p.longitude,
+                next = legs.getOrNull(i)?.mode?.toAnchorNext(),
+            )
+        }
+        return HikeTrack(name = name, points = assembly.points, anchors = anchors)
+    }
+
+    /** Les points assemblés et, pour chaque tronçon, l'indice de son dernier point parmi eux. */
+    private class Assembly(val points: List<TrackPoint>, val legEnds: List<Int>)
+
+    private fun assemble(): Assembly? {
         if (!isComplete) return null
         val out = ArrayList<TrackPoint>()
+        val legEnds = ArrayList<Int>(legs.size)
         for (leg in legs) {
             val pts = (leg.state as LegState.Computed).points
             val skipFirst = out.isNotEmpty() && pts.isNotEmpty() && samePosition(out.last(), pts.first())
             out.addAll(if (skipFirst) pts.subList(1, pts.size) else pts)
+            legEnds.add(out.lastIndex)
         }
-        return out
+        return Assembly(out, legEnds)
     }
-
-    /** La trace finale, remise à la Planification ; null si l'assemblage est refusé. */
-    fun toHikeTrack(name: String): HikeTrack? = assembledPoints()?.let { HikeTrack(name = name, points = it) }
 
     /**
      * Distance, D+ et D- du parcours entier, par le calcul de la Planification sur les points
@@ -102,6 +142,25 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
 
     companion object {
         val EMPTY = RouteDraft(emptyList(), emptyList())
+
+        /**
+         * RIC-23 (lot C) : le brouillon d'un parcours enregistré, à rééditer ; null si [track] ne
+         * porte pas de points d'appui. Chaque tronçon reçoit sa géométrie existante (état calculé,
+         * aucun appel au service) : de son point d'appui de départ à celui d'arrivée, les deux
+         * inclus. Le point de jonction appartient donc aux deux tronçons, et l'assemblage le
+         * fusionne : réassembler redonne exactement [HikeTrack.points], quelle que soit la façon dont
+         * la jonction avait été assemblée à la création (voir [toHikeTrack]). Les ids des tronçons
+         * sont provisoires (1, 2, ...) : [RouteDraftController.load] les renumérote.
+         */
+        fun fromHikeTrack(track: HikeTrack): RouteDraft? {
+            val anchors = track.anchors ?: return null
+            val points = anchors.map { RoutePoint(it.latitude, it.longitude) }
+            val legs = anchors.zipWithNext().mapIndexed { i, (from, to) ->
+                val mode = from.next?.toLegMode() ?: return null
+                RouteLeg(i + 1L, mode, LegState.Computed(track.points.subList(from.pointIndex, to.pointIndex + 1).toList()))
+            }
+            return RouteDraft(points, legs)
+        }
 
         private fun samePosition(a: TrackPoint, b: TrackPoint) = a.latitude == b.latitude && a.longitude == b.longitude
     }

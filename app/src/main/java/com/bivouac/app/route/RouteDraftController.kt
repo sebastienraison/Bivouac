@@ -183,6 +183,21 @@ class RouteDraftController(
         syncJobs()
     }
 
+    /**
+     * RIC-23 (lot C) : remplace tout par [draft], le brouillon d'un parcours enregistré
+     * ([RouteDraft.fromHikeTrack]) : tronçons gardés calculés sous des ids neufs, pile d'annulation
+     * vide, aucun calcul lancé (ceux en vol sont annulés). Refusé (false, rien ne change) si un
+     * tronçon de [draft] n'est pas calculé.
+     */
+    fun load(draft: RouteDraft): Boolean {
+        if (!draft.isComplete) return false
+        history.clear()
+        _canUndo.value = false
+        _draft.value = RouteDraft(draft.points, draft.legs.map { RouteLeg(nextLegId++, it.mode, it.state) })
+        syncJobs()
+        return true
+    }
+
     // --- Mécanique ---
 
     private fun newLeg(mode: LegMode) = RouteLeg(nextLegId++, mode, LegState.Computing)
