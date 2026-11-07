@@ -106,15 +106,19 @@ import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 // Already roughly France's geographic centroid: the empty-state view previously looked
 // "centered on all of Europe" only because of the wide default zoom below, not the center point.
-private const val DEFAULT_CENTER_LAT = 46.6
-private const val DEFAULT_CENTER_LON = 2.5
+internal const val DEFAULT_CENTER_LAT = 46.6
+internal const val DEFAULT_CENTER_LON = 2.5
 // Tighter framing for a French locale; a generic wider view otherwise. A real per-country default
 // isn't worth building before the app is actually localized (cf. i18n backlog item); a simple
 // FR/non-FR split covers the only locale that matters today.
 private const val DEFAULT_ZOOM_FRANCE = 6.3
 private const val DEFAULT_ZOOM_WORLD = 5.5
-private const val MIN_ZOOM = 3.0
-private const val MAX_ZOOM = 19.0
+internal const val MIN_ZOOM = 3.0
+internal const val MAX_ZOOM = 19.0
+
+// RIC-23 : le zoom d'ouverture par défaut, partagé avec l'écran de création de parcours.
+internal fun defaultMapZoom(): Double =
+    if (Locale.getDefault().country == "FR") DEFAULT_ZOOM_FRANCE else DEFAULT_ZOOM_WORLD
 
 // Fraction of the shorter map-view side kept as empty margin around the track on auto-fit,
 // so the track never touches the screen edges.
@@ -126,7 +130,7 @@ private const val LOOP_THRESHOLD_METERS = 50.0
 private const val SINGLE_POINT_SPAN_DEGREES = 0.01
 
 // How close (in dp) a tap needs to land next to the track line to register as "add a point here".
-private const val TRACK_TAP_TOLERANCE_DP = 24f
+internal const val TRACK_TAP_TOLERANCE_DP = 24f
 
 // Flèches de direction sur les traces (BIV-46, plus limitées aux boucles depuis la retouche
 // RIC-139, voir directionArrowsEligible).
@@ -229,12 +233,16 @@ private class ActiveClusterState(var photoIds: Set<Long>? = null)
 // CopyrightOverlay's behavior (re-reads the active tile source's notice every frame, so layer
 // switches update it automatically; same top-left anchor via xOffset/yOffset) but lays the text
 // out with StaticLayout so it wraps to the map's width instead of overflowing it.
-private class WrappingCopyrightOverlay(context: Context) : Overlay() {
+internal class WrappingCopyrightOverlay(context: Context) : Overlay() {
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 10f * context.resources.displayMetrics.density
     }
     var xOffset = 0
     var yOffset = 0
+
+    // RIC-23 : marge supplémentaire à droite, pour ne pas passer sous les contrôles de l'écran de
+    // création de parcours. 0 partout ailleurs : le comportement d'origine.
+    var endInsetPx = 0
 
     fun setOffset(xOffset: Int, yOffset: Int) {
         this.xOffset = xOffset
@@ -253,7 +261,7 @@ private class WrappingCopyrightOverlay(context: Context) : Overlay() {
         } else {
             AndroidColor.BLACK
         }
-        val maxWidth = mapView.width - xOffset * 2
+        val maxWidth = mapView.width - xOffset * 2 - endInsetPx
         if (maxWidth <= 0) return
         val layout = StaticLayout.Builder
             .obtain(notice, 0, notice.length, textPaint, maxWidth)
@@ -345,8 +353,7 @@ fun HikeMapView(
             setMultiTouchControls(true)
             setMinZoomLevel(MIN_ZOOM)
             setMaxZoomLevel(MAX_ZOOM)
-            val defaultZoom = if (Locale.getDefault().country == "FR") DEFAULT_ZOOM_FRANCE else DEFAULT_ZOOM_WORLD
-            controller.setZoom(defaultZoom)
+            controller.setZoom(defaultMapZoom())
             controller.setCenter(GeoPoint(DEFAULT_CENTER_LAT, DEFAULT_CENTER_LON))
         }
     }
@@ -499,7 +506,7 @@ fun HikeMapView(
 }
 
 @Composable
-private fun EsriAttributionLink(modifier: Modifier = Modifier) {
+internal fun EsriAttributionLink(modifier: Modifier = Modifier) {
     // RIC-188 (lot 1 i18n) : la mention affichée vient de la ressource et non plus de la métadonnée
     // de la source de tuiles. Même valeur dans les deux langues, Esri l'exige telle quelle (BIV-63),
     // mais elle vit désormais au même endroit que tous les autres textes d'écran. Voir le commentaire
@@ -562,6 +569,41 @@ internal fun placementModeOverlayRules(placementActive: Boolean, bivouacsReadOnl
         cursorDraggable = !placementActive,
         cursorBubbleReopens = !placementActive,
     )
+
+/**
+ * Trait de trace : ligne [widthDp] de la couleur [colorRes], continue ou en pointillés. Extrait de
+ * renderTrack (RIC-23) pour que l'écran de création de parcours dessine exactement le même trait,
+ * liseré blanc compris (un premier trait épais en `track_line_outline`, puis le trait lui-même).
+ *
+ * Sans écouteur, Polyline retombe sur le comportement par défaut d'osmdroid (une bulle vide) à tout
+ * toucher qui tombe sur la ligne : l'écouteur ci-dessous le consomme sans rien afficher.
+ */
+internal fun trackPolyline(
+    mapView: MapView,
+    pts: List<GeoPoint>,
+    @androidx.annotation.ColorRes colorRes: Int,
+    widthDp: Float,
+    dashed: Boolean,
+): Polyline {
+    val context = mapView.context
+    val density = context.resources.displayMetrics.density
+    return Polyline(mapView).apply {
+        setPoints(pts)
+        paint.apply {
+            color = ContextCompat.getColor(context, colorRes)
+            style = Paint.Style.STROKE
+            strokeWidth = widthDp * density
+            strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            pathEffect = if (dashed) {
+                DashPathEffect(floatArrayOf(6f * density, 6f * density), 0f)
+            } else {
+                null
+            }
+        }
+        setOnClickListener { _, _, _ -> true }
+    }
+}
 
 private fun renderTrack(
     mapView: MapView,
@@ -660,22 +702,7 @@ private fun renderTrack(
     val suppressDefaultInfoWindow = Polyline.OnClickListener { _, _, _ -> true }
 
     fun strokedPolyline(pts: List<GeoPoint>, colorRes: Int, widthDp: Float, dashed: Boolean) =
-        Polyline(mapView).apply {
-            setPoints(pts)
-            paint.apply {
-                color = ContextCompat.getColor(context, colorRes)
-                style = Paint.Style.STROKE
-                strokeWidth = widthDp * density
-                strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                pathEffect = if (dashed) {
-                    DashPathEffect(floatArrayOf(6f * density, 6f * density), 0f)
-                } else {
-                    null
-                }
-            }
-            setOnClickListener(suppressDefaultInfoWindow)
-        }
+        trackPolyline(mapView, pts, colorRes, widthDp, dashed)
 
     // Une nuit où l'enregistrement a été coupé loin du camp laisse deux points distants que rien
     // ne relie réellement. Le tracé s'interrompt donc entre eux, et un pointillé prend le relais :
@@ -2362,8 +2389,12 @@ private fun nearestIndexForDistance(cumulative: DoubleArray, targetDistance: Dou
     return lo
 }
 
-private fun marker(mapView: MapView, point: TrackPoint, iconRes: Int): Marker =
-    Marker(mapView).apply {
+/**
+ * RIC-23 : [touchTransparent] pour l'écran de création de parcours : le marqueur ne répond jamais à
+ * un toucher (voir [TouchTransparentMarker]). Faux partout ailleurs : comportement inchangé.
+ */
+internal fun marker(mapView: MapView, point: TrackPoint, iconRes: Int, touchTransparent: Boolean = false): Marker =
+    (if (touchTransparent) TouchTransparentMarker(mapView) else Marker(mapView)).apply {
         position = GeoPoint(point.latitude, point.longitude)
         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         icon = ContextCompat.getDrawable(mapView.context, iconRes)
@@ -2373,7 +2404,21 @@ private fun marker(mapView: MapView, point: TrackPoint, iconRes: Int): Marker =
         setOnMarkerClickListener { _, _ -> false }
     }
 
-private fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int) {
+/**
+ * RIC-23 : un Marker ordinaire reçoit les touchers de son rectangle d'icône, et, constaté dans le
+ * bytecode d'osmdroid 6.1.20, il en consomme deux même sans écouteur ni glissement : `onLongPress`
+ * rend `hitTest` quel que soit [Marker.isDraggable], et `onSingleTapConfirmed` rend la valeur de
+ * l'écouteur de clic (un écouteur rendant false laisse passer l'appui court, pas l'appui long).
+ * `hitTest` toujours faux rend false aux deux, et à `onTouchEvent` (non glissable) : le toucher
+ * descend vers les overlays du dessous. L'overlay d'événements de l'écran de création, ajouté en
+ * dernier, reçoit de toute façon les touchers en premier (osmdroid dispatche du dernier overlay au
+ * premier, voir le commentaire RIC-185).
+ */
+private class TouchTransparentMarker(mapView: MapView) : Marker(mapView) {
+    override fun hitTest(event: MotionEvent, mapView: MapView): Boolean = false
+}
+
+internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int) {
     val boundingBox = if (points.size == 1) {
         val p = points.first()
         BoundingBox(

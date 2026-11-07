@@ -13,4 +13,6 @@
          (curseur) — une position approximative (horodatage) réutilise cette même couleur avec une
          opacité réduite à l'exécution plutôt qu'un second drawable, voir HikeMapView.photoMarker. -->
     <color name="marker_photo">#6A4C93</color>
+    <!-- RIC-23 : surlignage du tronçon dont le menu est ouvert (maquette creation-parcours : #A85A1E à 45 %). -->
+    <color name="route_leg_highlight">#73A85A1E</color>
 </resources>

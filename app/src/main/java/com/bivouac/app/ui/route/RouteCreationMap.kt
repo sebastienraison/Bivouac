@@ -1,0 +1,345 @@
+package com.bivouac.app.ui.route
+
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.GradientDrawable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.bivouac.app.R
+import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.data.prefs.SavedMapPosition
+import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.LegState
+import com.bivouac.app.route.RouteDraft
+import com.bivouac.app.route.RoutePoint
+import com.bivouac.app.ui.map.DEFAULT_CENTER_LAT
+import com.bivouac.app.ui.map.DEFAULT_CENTER_LON
+import com.bivouac.app.ui.map.EsriAttributionLink
+import com.bivouac.app.ui.map.MAX_ZOOM
+import com.bivouac.app.ui.map.MIN_ZOOM
+import com.bivouac.app.ui.map.MapLayer
+import com.bivouac.app.ui.map.TRACK_TAP_TOLERANCE_DP
+import com.bivouac.app.ui.map.WrappingCopyrightOverlay
+import com.bivouac.app.ui.map.defaultMapZoom
+import com.bivouac.app.ui.map.fitToTrack
+import com.bivouac.app.ui.map.marker
+import com.bivouac.app.ui.map.trackPolyline
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.events.MapListener
+import org.osmdroid.events.ScrollEvent
+import org.osmdroid.events.ZoomEvent
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
+
+private const val POSITION_SAVE_DEBOUNCE_MS = 500L
+
+// Maquette : pastille de 7 dp de rayon, trait de 3,5 dp.
+private const val WAYPOINT_RADIUS_DP = 7f
+private const val WAYPOINT_STROKE_DP = 3.5f
+
+// Maquette : tronçon surligné, 16 dp sous le tracé de 4 dp.
+private const val HIGHLIGHT_WIDTH_DP = 16f
+private const val FAILED_LEG_WIDTH_DP = 2f
+
+/** RIC-23 : ce que la carte de création remonte à l'écran. */
+internal class RouteMapCallbacks(
+    val onShortPress: (location: RoutePoint, action: ShortPressAction) -> Unit,
+    val onLongPress: (target: LongPressTarget) -> Unit,
+    val onPositionChanged: (SavedMapPosition) -> Unit,
+)
+
+/**
+ * RIC-23 : la carte de l'écran de création de parcours. Propre à l'écran, sans paramètre ajouté à
+ * HikeMapView ; elle partage avec lui les couches de tuiles, le trait de trace (liseré blanc), les
+ * fabriques de marqueurs, le cadrage et la tolérance de toucher.
+ *
+ * **Touchers.** osmdroid distribue un toucher du dernier overlay ajouté au premier et s'arrête au
+ * premier qui consomme. L'overlay d'événements est donc ajouté EN DERNIER (il reçoit tout en
+ * premier), et les marqueurs sont transparents aux touchers : voir `marker(..., touchTransparent)`.
+ * C'est cet overlay qui résout appui court et appui long, en pixels, par [RouteTouchResolver].
+ *
+ * La carte est recomposée à chaque brouillon : les overlays sont reconstruits, comme le fait
+ * HikeMapView, sans toucher au cadrage (la position est celle de l'utilisateur).
+ */
+@Composable
+internal fun RouteCreationMap(
+    draft: RouteDraft,
+    highlightedLeg: Int?,
+    selectedLayer: MapLayer,
+    recenterSignal: Int,
+    initialPosition: SavedMapPosition?,
+    attributionTopInset: Dp,
+    callbacks: RouteMapCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = context.resources.displayMetrics.density
+    val mapView = remember {
+        MapView(context).apply {
+            setTileSource(selectedLayer.tileSource)
+            setMultiTouchControls(true)
+            setMinZoomLevel(MIN_ZOOM)
+            setMaxZoomLevel(MAX_ZOOM)
+            if (initialPosition != null) {
+                controller.setZoom(initialPosition.zoom)
+                controller.setCenter(GeoPoint(initialPosition.latitude, initialPosition.longitude))
+            } else {
+                controller.setZoom(defaultMapZoom())
+                controller.setCenter(GeoPoint(DEFAULT_CENTER_LAT, DEFAULT_CENTER_LON))
+            }
+        }
+    }
+    val copyrightOverlay = remember(mapView) { WrappingCopyrightOverlay(context) }
+
+    // Lus par l'overlay d'événements, créé une fois : toujours les dernières valeurs.
+    val latest = remember { LatestRouteMapState() }
+    latest.draft = draft
+    latest.callbacks = callbacks
+
+    val lastLayer = remember { mutableStateOf(selectedLayer) }
+    val lastRecenterSignal = remember { mutableStateOf(recenterSignal) }
+    val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density) }
+
+    val coroutineScope = rememberCoroutineScope()
+    DisposableEffect(mapView) {
+        var debounceJob: Job? = null
+        fun report() {
+            val center = mapView.mapCenter
+            latest.callbacks?.onPositionChanged?.invoke(SavedMapPosition(center.latitude, center.longitude, mapView.zoomLevelDouble))
+        }
+        val listener = object : MapListener {
+            private fun schedule() {
+                debounceJob?.cancel()
+                debounceJob = coroutineScope.launch {
+                    delay(POSITION_SAVE_DEBOUNCE_MS)
+                    report()
+                }
+            }
+
+            override fun onScroll(event: ScrollEvent?): Boolean {
+                schedule()
+                return false
+            }
+
+            override fun onZoom(event: ZoomEvent?): Boolean {
+                schedule()
+                return false
+            }
+        }
+        mapView.addMapListener(listener)
+        onDispose {
+            mapView.removeMapListener(listener)
+            debounceJob?.cancel()
+            // Dernière position, même si l'écran se ferme avant la fin du délai.
+            if (mapView.width > 0) report()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDetach()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            factory = { mapView },
+            update = { view ->
+                if (selectedLayer != lastLayer.value) {
+                    view.setTileSource(selectedLayer.tileSource)
+                    lastLayer.value = selectedLayer
+                }
+                renderRoute(view, draft, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value)
+                if (recenterSignal != lastRecenterSignal.value) {
+                    lastRecenterSignal.value = recenterSignal
+                    if (draft.points.isNotEmpty()) {
+                        fitToTrack(view, draft.points.map { GeoPoint(it.latitude, it.longitude) }, Int.MAX_VALUE)
+                    }
+                }
+            },
+        )
+        // Satellite : la mention Esri est un vrai texte Compose avec lien (BIV-63), sous le bandeau
+        // du haut et à gauche des contrôles.
+        if (selectedLayer == MapLayer.SATELLITE) {
+            EsriAttributionLink(Modifier.align(Alignment.TopStart).padding(top = attributionTopInset, end = 56.dp))
+        }
+    }
+}
+
+/** RIC-23 : les dernières valeurs que l'overlay d'événements (créé une fois) doit lire. */
+private class LatestRouteMapState {
+    var draft: RouteDraft = RouteDraft.EMPTY
+    var callbacks: RouteMapCallbacks? = null
+}
+
+private fun routeEventsOverlay(mapView: MapView, latest: LatestRouteMapState, tolerancePx: Float): MapEventsOverlay =
+    MapEventsOverlay(object : MapEventsReceiver {
+        override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+            val draft = latest.draft
+            val projection = mapView.projection
+            val action = RouteTouchResolver.shortPress(
+                touch = projection.pixel(p),
+                points = draft.points.map { projection.pixel(it) },
+                isLoop = draft.isLoop,
+                tolerancePx = tolerancePx,
+            )
+            latest.callbacks?.onShortPress?.invoke(RoutePoint(p.latitude, p.longitude), action)
+            return true
+        }
+
+        override fun longPressHelper(p: GeoPoint): Boolean {
+            val draft = latest.draft
+            val projection = mapView.projection
+            val target = RouteTouchResolver.longPress(
+                touch = projection.pixel(p),
+                points = draft.points.map { projection.pixel(it) },
+                legs = draft.legs.indices.map { i -> legGeometry(draft, i).map { projection.pixel(it.latitude, it.longitude) } },
+                tolerancePx = tolerancePx,
+            )
+            latest.callbacks?.onLongPress?.invoke(target)
+            return true
+        }
+    })
+
+private fun org.osmdroid.views.Projection.pixel(p: GeoPoint): PixelPoint = pixel(p.latitude, p.longitude)
+
+private fun org.osmdroid.views.Projection.pixel(p: RoutePoint): PixelPoint = pixel(p.latitude, p.longitude)
+
+private fun org.osmdroid.views.Projection.pixel(latitude: Double, longitude: Double): PixelPoint {
+    val point = toPixels(GeoPoint(latitude, longitude), null)
+    return PixelPoint(point.x.toFloat(), point.y.toFloat())
+}
+
+/** Géométrie d'un tronçon : celle du calcul, ou à défaut le segment droit entre ses deux points. */
+private fun legGeometry(draft: RouteDraft, legIndex: Int): List<RoutePoint> {
+    val state = draft.legs[legIndex].state
+    return if (state is LegState.Computed && state.points.size >= 2) {
+        state.points.map { RoutePoint(it.latitude, it.longitude) }
+    } else {
+        listOf(draft.points[legIndex], draft.points[legIndex + 1])
+    }
+}
+
+private fun renderRoute(
+    mapView: MapView,
+    draft: RouteDraft,
+    highlightedLeg: Int?,
+    copyrightOverlay: WrappingCopyrightOverlay,
+    eventsOverlay: MapEventsOverlay,
+    attributionTopInsetDp: Float,
+) {
+    val context = mapView.context
+    val density = context.resources.displayMetrics.density
+    mapView.overlays.clear()
+
+    // Mention de la couche : sous le bandeau du haut et à gauche des contrôles. Satellite : voir
+    // EsriAttributionLink (la mention est alors un texte Compose).
+    if (mapView.tileProvider.tileSource?.name() != MapLayer.SATELLITE.tileSource.name()) {
+        mapView.overlays.add(copyrightOverlay)
+    }
+    val statusBarInsetPx = ViewCompat.getRootWindowInsets(mapView)
+        ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+    val margin = (8 * density).toInt()
+    copyrightOverlay.setOffset(margin, statusBarInsetPx + ((attributionTopInsetDp + 8) * density).toInt())
+    copyrightOverlay.endInsetPx = (56 * density).toInt()
+
+    fun geo(points: List<RoutePoint>) = points.map { GeoPoint(it.latitude, it.longitude) }
+
+    draft.legs.forEachIndexed { i, leg ->
+        val geometry = geo(legGeometry(draft, i))
+        if (i == highlightedLeg) {
+            mapView.overlays.add(trackPolyline(mapView, geometry, R.color.route_leg_highlight, HIGHLIGHT_WIDTH_DP, dashed = false))
+        }
+        when (val state = leg.state) {
+            // Le calcul dure 0,2 s : rien en attendant.
+            LegState.Computing -> Unit
+            // Trait droit fin et neutre : les deux points restent reliés.
+            is LegState.Failed ->
+                mapView.overlays.add(trackPolyline(mapView, geometry, R.color.marker_tail_neutral, FAILED_LEG_WIDTH_DP, dashed = false))
+            is LegState.Computed -> if (leg.mode == LegMode.STRAIGHT) {
+                mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line, 4f, dashed = true))
+            } else {
+                // Comme une trace : bleu avec liseré blanc.
+                mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line_outline, 10f, dashed = false))
+                mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line, 4f, dashed = false))
+            }
+        }
+    }
+
+    // Marqueurs : départ, arrivée dès le 2e point, départ-arrivée d'une boucle fermée, et des
+    // pastilles pour les points intermédiaires. Tous transparents aux touchers.
+    val points = draft.points
+    if (points.isNotEmpty()) {
+        val first = points.first().toTrackPoint()
+        if (draft.isLoop) {
+            mapView.overlays.add(marker(mapView, first, R.drawable.ic_marker_start_finish, touchTransparent = true))
+        } else {
+            mapView.overlays.add(marker(mapView, first, R.drawable.ic_marker_start, touchTransparent = true))
+            if (points.size >= 2) {
+                mapView.overlays.add(marker(mapView, points.last().toTrackPoint(), R.drawable.ic_marker_finish, touchTransparent = true))
+            }
+        }
+        for (i in 1 until points.lastIndex) {
+            mapView.overlays.add(waypointMarker(mapView, points[i].toTrackPoint()))
+        }
+    }
+
+    // En dernier : reçoit tout toucher en premier.
+    mapView.overlays.add(eventsOverlay)
+    mapView.invalidate()
+}
+
+private fun RoutePoint.toTrackPoint() = TrackPoint(latitude, longitude, null, null)
+
+/** Pastille d'un point intermédiaire : disque blanc cerclé de bleu (maquette). */
+private fun waypointMarker(mapView: MapView, point: TrackPoint): Marker {
+    val context = mapView.context
+    val density = context.resources.displayMetrics.density
+    val sizePx = ((WAYPOINT_RADIUS_DP * 2 + WAYPOINT_STROKE_DP) * density).toInt()
+    val drawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(AndroidColor.WHITE)
+        setStroke((WAYPOINT_STROKE_DP * density).toInt(), ContextCompat.getColor(context, R.color.track_line))
+        setSize(sizePx, sizePx)
+    }
+    return marker(mapView, point, R.drawable.ic_marker_start, touchTransparent = true).apply {
+        icon = drawable
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+    }
+}
