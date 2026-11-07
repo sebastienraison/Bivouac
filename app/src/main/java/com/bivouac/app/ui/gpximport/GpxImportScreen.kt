@@ -26,10 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
@@ -46,7 +46,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +70,6 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -88,8 +87,10 @@ import com.bivouac.app.gpximport.CloseConfirmationReason
 import com.bivouac.app.gpximport.GpxImportUiState
 import com.bivouac.app.gpximport.GpxImportViewModel
 import com.bivouac.app.gpximport.NameDialogPurpose
+import com.bivouac.app.route.CreatedRouteRequest
 import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.ui.components.FullScreenEmptyState
+import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.components.StatsRows
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
@@ -196,6 +197,12 @@ fun GpxImportScreen(
     // ici (voir la boîte aux lettres dans MainActivity).
     pendingDuplicate: DuplicatePlanRequest? = null,
     onPendingDuplicateConsumed: () -> Unit = {},
+    // RIC-23 : « Créer un parcours » (écran vide seulement) ouvre l'écran de création ; au retour,
+    // le parcours terminé arrive ici dans pendingCreatedRoute, consommé une seule fois comme
+    // pendingDuplicate.
+    onCreateRouteClick: () -> Unit = {},
+    pendingCreatedRoute: CreatedRouteRequest? = null,
+    onPendingCreatedRouteConsumed: () -> Unit = {},
     viewModel: GpxImportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -265,6 +272,16 @@ fun GpxImportScreen(
         onPendingDuplicateConsumed()
     }
 
+    // RIC-23 : même patron que pendingDuplicate. openCreatedRoute pose l'état Loading et ouvre la
+    // trace par le chemin d'un GPX ouvert puis enregistré (précondition : rien d'ouvert, garanti par
+    // l'unique entrée, l'écran vide).
+    LaunchedEffect(pendingCreatedRoute) {
+        val request = pendingCreatedRoute ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.openCreatedRoute(request.track, request.name)
+        onPendingCreatedRouteConsumed()
+    }
+
     // A rotation destroys and recreates the Activity, so onCreate re-evaluates the incoming
     // intent's URI and this effect fires again with the same (non-null) value: only guarding on
     // Idle stops that replay from re-importing (and wiping bivouac points) on every rotation. An
@@ -275,7 +292,7 @@ fun GpxImportScreen(
     // Journal à dupliquer est un choix explicite, il ne doit pas se faire écraser par la trace de
     // la session précédente que l'effet ci-dessus restaurerait en parallèle.
     LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
-        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && !hasPendingExternalChoice) {
+        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && pendingCreatedRoute == null && !hasPendingExternalChoice) {
             if (incomingGpxUri != null) {
                 viewModel.importGpx(context.contentResolver, incomingGpxUri)
             } else {
@@ -348,6 +365,10 @@ fun GpxImportScreen(
                 buttonText = stringResource(R.string.gpximport_open_track_button),
                 onButtonClick = onOpenClick,
                 modifier = Modifier.fillMaxSize(),
+                // RIC-23 : seule entrée vers la création d'un parcours : l'écran vide, nulle part ailleurs.
+                secondaryButtonText = stringResource(R.string.route_create_button),
+                secondaryButtonIcon = Icons.Default.AddLocationAlt,
+                onSecondaryButtonClick = onCreateRouteClick,
             )
             // La carte est le seul endroit où ce bouton flottait jusqu'ici (voir les deux autres
             // branches ci-dessous), sans elle, il lui fallait un nouveau point d'ancrage. Reste
@@ -599,30 +620,16 @@ fun GpxImportScreen(
     }
 
     nameDialogRequest?.let { request ->
-        var name by remember(request) { mutableStateOf(request.suggestedName) }
-        AlertDialog(
-            onDismissRequest = viewModel::dismissNameDialog,
-            title = { Text(stringResource(nameDialogTitleRes(request.purpose))) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    // RIC-176 : majuscule automatique en début de phrase, comme le champ de note du
-                    // journal ; un nom de trace est du texte libre, pas un identifiant.
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.confirmNameDialog(name) }) {
-                    Text(stringResource(R.string.common_save_button))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissNameDialog) { Text(stringResource(R.string.common_cancel_button)) }
-            },
-        )
+        // remember(request) : le nom proposé n'est relu que pour une nouvelle demande, comme quand
+        // le champ vivait ici (voir TrackNameDialog).
+        key(request) {
+            TrackNameDialog(
+                title = stringResource(nameDialogTitleRes(request.purpose)),
+                suggestedName = request.suggestedName,
+                onConfirm = viewModel::confirmNameDialog,
+                onDismiss = viewModel::dismissNameDialog,
+            )
+        }
     }
 
     deleteTarget?.let { target ->

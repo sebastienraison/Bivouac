@@ -30,10 +30,12 @@ import com.bivouac.app.bilan.BilanScreen
 import com.bivouac.app.bilan.JournalOpenRequest
 import com.bivouac.app.data.prefs.AppSectionPreferences
 import com.bivouac.app.journal.DuplicatePlanRequest
+import com.bivouac.app.route.CreatedRouteRequest
 import com.bivouac.app.ui.gpximport.GpxImportScreen
 import com.bivouac.app.ui.journal.JournalScreen
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.UniverseChoiceDialog
+import com.bivouac.app.ui.route.RouteCreationScreen
 import com.bivouac.app.ui.settings.SettingsScreen
 import com.bivouac.app.ui.settings.StorageUsageScreen
 import com.bivouac.app.ui.startup.ElevationBackfillGate
@@ -47,6 +49,11 @@ private const val JOURNAL_CALIBRATION_ROUTE = "journal_calibration"
 // RIC-140 : sous-écran des Réglages, comme JOURNAL_CALIBRATION_ROUTE ci-dessus : pas une section,
 // donc absent du menu de navigation, et joignable seulement depuis la ligne « Espace utilisé ».
 private const val STORAGE_USAGE_ROUTE = "reglages_espace_utilise"
+
+// RIC-23 : écran de création de parcours, plein écran sans en-tête de section, comme
+// STORAGE_USAGE_ROUTE : joignable seulement depuis l'écran vide de Planification, dont on revient
+// par le retour système ou, une fois le parcours enregistré, par la remise à la Planification.
+private const val ROUTE_CREATION_ROUTE = "planification_creation_parcours"
 
 /**
  * RIC-168 : un lot d'URI GPX entrant, associé à un numéro de génération.
@@ -132,6 +139,10 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
     // écrans possède durablement.
     var pendingDuplicate by remember { mutableStateOf<DuplicatePlanRequest?>(null) }
 
+    // RIC-23 : même patron, pour un parcours terminé à l'écran de création : la trace assemblée et
+    // son nom, remis à la Planification qui l'ouvre (GpxImportViewModel.openCreatedRoute).
+    var pendingCreatedRoute by remember { mutableStateOf<CreatedRouteRequest?>(null) }
+
     // RIC-19 : même patron que pendingDuplicate ci-dessus : un clic sur un record du Bilan doit
     // ouvrir une trace précise du Journal, et ces deux écrans ne se voient jamais autrement que par
     // MainActivity (chacun son ViewModel).
@@ -210,6 +221,9 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 onSectionSelected = ::onSectionSelected,
                 pendingDuplicate = pendingDuplicate,
                 onPendingDuplicateConsumed = { pendingDuplicate = null },
+                onCreateRouteClick = { navController.navigate(ROUTE_CREATION_ROUTE) { launchSingleTop = true } },
+                pendingCreatedRoute = pendingCreatedRoute,
+                onPendingCreatedRouteConsumed = { pendingCreatedRoute = null },
             )
         }
         composable(AppSection.JOURNAL.route) {
@@ -257,6 +271,18 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
             StorageUsageScreen(
                 modifier = Modifier.fillMaxSize(),
                 onBack = { navController.popBackStack() },
+            )
+        }
+        // RIC-23 : le RouteCreationViewModel vit avec cette entrée de la pile : il disparaît quand
+        // l'écran se ferme, sans brouillon laissé derrière.
+        composable(ROUTE_CREATION_ROUTE) {
+            RouteCreationScreen(
+                modifier = Modifier.fillMaxSize(),
+                onClose = { navController.popBackStack() },
+                onRouteDone = { request ->
+                    pendingCreatedRoute = request
+                    navController.popBackStack()
+                },
             )
         }
         // Not an AppSection: only reachable from Réglages' "Choisir les traces" (BIV-16), never
