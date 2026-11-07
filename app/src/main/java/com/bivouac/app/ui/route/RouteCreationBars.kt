@@ -1,0 +1,146 @@
+package com.bivouac.app.ui.route
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AddLocation
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.bivouac.app.R
+import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.ui.components.formatGroupedInt
+import com.bivouac.app.ui.components.formatKm1
+
+/** Hauteur du bandeau du haut, marges comprises : sert à poser les contrôles et la mention de la couche. */
+internal val RouteTopBarClearance = 72.dp
+
+/**
+ * Bandeau du haut (maquette) : croix, titre, ligne de chiffres, annuler. [stats] null : la ligne de
+ * chiffres est absente (avant le premier total, Q47).
+ */
+@Composable
+internal fun RouteTopBar(
+    stats: TrackStats?,
+    pointCount: Int,
+    isLoop: Boolean,
+    undoEnabled: Boolean,
+    onQuit: () -> Unit,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 3.dp,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+            IconButton(onClick = onQuit) {
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.route_create_quit_description))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.route_create_title),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (stats != null) {
+                    Text(
+                        text = statsLine(stats, pointCount, isLoop),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            IconButton(onClick = onUndo, enabled = undoEnabled) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.route_create_undo_description))
+            }
+        }
+    }
+}
+
+/** Distance, D+ et nombre de points (le pluriel), ou « boucle » quand elle est fermée. */
+@Composable
+private fun statsLine(stats: TrackStats, pointCount: Int, isLoop: Boolean): String {
+    val km = formatKm1(stats.distanceMeters / 1000)
+    val gain = formatGroupedInt(stats.elevationGainMeters)
+    return if (isLoop) {
+        stringResource(R.string.route_create_stats_loop, km, gain)
+    } else {
+        pluralStringResource(R.plurals.route_create_stats, pointCount, km, gain, pointCount)
+    }
+}
+
+/** Barre sombre du bas (maquette) : l'aide, ou le texte d'un mode avec « Annuler ». */
+@Composable
+internal fun RouteBottomBar(
+    text: String,
+    icon: ImageVector?,
+    onCancel: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (onCancel != null) {
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.common_cancel_button), color = MaterialTheme.colorScheme.inversePrimary)
+                }
+            }
+        }
+    }
+}
+
+/** Icône du bandeau d'un mode. */
+internal fun modeIcon(mode: RouteEditMode): ImageVector? = when (mode) {
+    RouteEditMode.None -> null
+    is RouteEditMode.Insert -> Icons.Default.AddLocation
+    is RouteEditMode.Move -> Icons.Default.OpenWith
+}
+
+/** Bouton flottant « Parcours terminé » ; inactif (grisé, sans effet) selon [enabled]. */
+@Composable
+internal fun RouteFinishButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val container = MaterialTheme.colorScheme.primaryContainer
+    ExtendedFloatingActionButton(
+        onClick = { if (enabled) onClick() },
+        icon = { Icon(Icons.Default.Check, contentDescription = null) },
+        text = { Text(stringResource(R.string.route_create_finish_button)) },
+        containerColor = if (enabled) container else container.copy(alpha = 0.38f),
+        contentColor = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.38f),
+        modifier = modifier.then(if (enabled) Modifier else Modifier.semantics { disabled() }),
+    )
+}

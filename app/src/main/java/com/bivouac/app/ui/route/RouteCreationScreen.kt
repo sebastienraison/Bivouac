@@ -1,0 +1,373 @@
+package com.bivouac.app.ui.route
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.bivouac.app.R
+import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.operations.ExclusiveOperations
+import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
+import com.bivouac.app.route.BRouterEngine
+import com.bivouac.app.route.CreatedRouteRequest
+import com.bivouac.app.route.RouteCreationViewModel
+import com.bivouac.app.ui.components.TrackNameDialog
+import com.bivouac.app.ui.map.MapControls
+import com.bivouac.app.ui.map.MapLayer
+
+/**
+ * RIC-23, lot B : l'écran de création de parcours. Plein écran, sans en-tête de section. Il ne parle
+ * qu'à [RouteCreationViewModel], qui vit avec l'entrée de la pile de navigation qui l'affiche.
+ *
+ * - [onClose] : sortie sans enregistrer (croix ou retour système, confirmés s'il y a des points).
+ * - [onRouteDone] : « Enregistrer » au dialogue de nommage ; l'appelant remet la trace à la
+ *   Planification et ferme l'écran. Si une opération longue tient le verrou à ce moment, l'écran
+ *   reste ouvert, brouillon intact, avec le message du verrou.
+ */
+@Composable
+fun RouteCreationScreen(
+    onClose: () -> Unit,
+    onRouteDone: (CreatedRouteRequest) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: RouteCreationViewModel = viewModel(),
+) {
+    val context = LocalContext.current
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val availability by viewModel.availability.collectAsStateWithLifecycle()
+    val draft = state.draft
+
+    // --- Carte : couche et position d'ouverture (Q48) ---
+    val settings = remember { RouteMapSettings(context) }
+    val start by produceState<RouteMapStart?>(null) { value = settings.readStart() }
+    val selectedLayer by settings.selectedLayer.collectAsStateWithLifecycle(initialValue = start?.layer ?: MapLayer.HIKING)
+    val nonFreeDisabled by settings.nonFreeFeaturesDisabled.collectAsStateWithLifecycle(initialValue = false)
+    var recenterSignal by remember { mutableIntStateOf(0) }
+
+    // --- État de l'écran ---
+    var mode by rememberSaveable(stateSaver = RouteEditMode.Saver) { mutableStateOf<RouteEditMode>(RouteEditMode.None) }
+    var menu by rememberSaveable(stateSaver = RouteMenu.Saver) { mutableStateOf<RouteMenu>(RouteMenu.None) }
+    var showNameDialog by rememberSaveable { mutableStateOf(false) }
+    var nameAfterLoopClose by rememberSaveable { mutableStateOf(false) }
+    var showQuitDialog by rememberSaveable { mutableStateOf(false) }
+    var entryDialogHandled by rememberSaveable { mutableStateOf(false) }
+    var awaitingBRouterReturn by rememberSaveable { mutableStateOf(false) }
+    var operationRefusal by remember { mutableStateOf<String?>(null) }
+    var failureQueue by remember { mutableStateOf(FailureQueue()) }
+    var reopenedFailure by remember { mutableStateOf<LegFailure?>(null) }
+
+    // Q47 : les derniers chiffres restent pendant un calcul ou après un échec.
+    val shownStatsHolder = remember { arrayOfNulls<TrackStats>(1) }
+    shownStatsHolder[0] = nextShownStats(shownStatsHolder[0], state.totalStats, draft)
+    val shownStats = shownStatsHolder[0]
+
+    // Un dialogue par tronçon et par échec (RouteFailureQueue).
+    LaunchedEffect(draft) { failureQueue = failureQueue.update(draft) }
+
+    // Fermeture de boucle : le dialogue de nommage s'ouvre dès que le brouillon est complet.
+    LaunchedEffect(draft, nameAfterLoopClose) {
+        if (nameAfterLoopClose) {
+            when {
+                !draft.isLoop -> nameAfterLoopClose = false
+                draft.isComplete -> {
+                    nameAfterLoopClose = false
+                    showNameDialog = true
+                }
+            }
+        }
+    }
+
+    // Retour dans Bivouac après un intent vers BRouter ou le magasin : liaison retentée, tronçons en
+    // échec relancés. `forget` avant : ceux qui échouent encore sont annoncés de nouveau.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && awaitingBRouterReturn) {
+                awaitingBRouterReturn = false
+                failureQueue = failureQueue.forget()
+                viewModel.refreshEngine()
+                viewModel.retryFailedLegs()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchBRouterIntent(intent: Intent) {
+        if (launchSafely(context, intent)) awaitingBRouterReturn = true
+    }
+
+    fun requestQuit() {
+        if (draft.points.isEmpty()) onClose() else showQuitDialog = true
+    }
+
+    fun finish() {
+        // Un tronçon en échec : le bouton rouvre le dialogue de cette erreur au lieu du nommage.
+        val failure = FailureQueue.firstFailure(draft)
+        if (failure != null) reopenedFailure = failure else showNameDialog = true
+    }
+
+    fun save(name: String) {
+        showNameDialog = false
+        // Une opération longue tient le verrou : on reste ici, brouillon intact.
+        if (ExclusiveOperations.current.value != null) {
+            operationRefusal = exclusiveOperationRefusalMessage(context)
+            return
+        }
+        val track = viewModel.toHikeTrack(name) ?: return
+        onRouteDone(CreatedRouteRequest(track, name))
+    }
+
+    // Retour système : un mode actif se quitte d'abord.
+    BackHandler {
+        if (mode != RouteEditMode.None) mode = RouteEditMode.None else requestQuit()
+    }
+
+    val callbacks = RouteMapCallbacks(
+        onShortPress = { location, action ->
+            when (val m = mode) {
+                is RouteEditMode.Insert -> {
+                    viewModel.insertPoint(m.legIndex, location)
+                    mode = RouteEditMode.None
+                }
+                is RouteEditMode.Move -> {
+                    viewModel.movePoint(m.pointIndex, location)
+                    mode = RouteEditMode.None
+                }
+                RouteEditMode.None -> when (action) {
+                    ShortPressAction.ADD_POINT -> viewModel.addPoint(location)
+                    ShortPressAction.CLOSE_LOOP -> if (viewModel.closeLoop()) nameAfterLoopClose = true
+                    ShortPressAction.NOTHING -> Unit
+                }
+            }
+        },
+        onLongPress = { target ->
+            if (mode == RouteEditMode.None) {
+                when (target) {
+                    is LongPressTarget.Point -> menu = RouteMenu.Point(target.index)
+                    is LongPressTarget.Leg -> menu = RouteMenu.Leg(target.index)
+                    LongPressTarget.None -> Unit
+                }
+            }
+        },
+        onPositionChanged = settings::savePosition,
+    )
+
+    val highlightedLeg = when {
+        mode is RouteEditMode.Insert -> (mode as RouteEditMode.Insert).legIndex
+        menu is RouteMenu.Leg -> (menu as RouteMenu.Leg).legIndex
+        else -> null
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val loaded = start
+        if (loaded != null) {
+            RouteCreationMap(
+                draft = draft,
+                highlightedLeg = highlightedLeg,
+                selectedLayer = selectedLayer,
+                recenterSignal = recenterSignal,
+                initialPosition = loaded.position,
+                attributionTopInset = RouteTopBarClearance,
+                callbacks = callbacks,
+            )
+        }
+
+        RouteTopBar(
+            stats = shownStats,
+            pointCount = draft.points.size,
+            isLoop = draft.isLoop,
+            undoEnabled = state.canUndo && mode == RouteEditMode.None,
+            onQuit = ::requestQuit,
+            onUndo = { viewModel.undo() },
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+
+        MapControls(
+            selectedLayer = selectedLayer,
+            onLayerSelected = settings::setLayer,
+            recenterEnabled = draft.points.isNotEmpty(),
+            onRecenterClick = { recenterSignal++ },
+            nonFreeFeaturesDisabled = nonFreeDisabled,
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = RouteTopBarClearance + 4.dp, end = 12.dp),
+        )
+
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            // Un mode remplace l'aide. L'aide parle d'appui court qui pose un point : sans objet sur une boucle fermée (Q46).
+            when (val m = mode) {
+                is RouteEditMode.Insert -> RouteBottomBar(
+                    text = stringResource(R.string.route_insert_mode_text),
+                    icon = modeIcon(m),
+                    onCancel = { mode = RouteEditMode.None },
+                )
+                is RouteEditMode.Move -> RouteBottomBar(
+                    text = stringResource(R.string.route_move_mode_text),
+                    icon = modeIcon(m),
+                    onCancel = { mode = RouteEditMode.None },
+                )
+                RouteEditMode.None -> if (!draft.isLoop) {
+                    RouteBottomBar(text = stringResource(R.string.route_create_hint), icon = null, onCancel = null)
+                }
+            }
+            if (draft.points.size >= 2) {
+                Spacer(Modifier.height(12.dp))
+                RouteFinishButton(
+                    enabled = !draft.isComputing && mode == RouteEditMode.None,
+                    onClick = ::finish,
+                )
+            }
+        }
+    }
+
+    // --- Dialogues : BRouter d'abord (un seul à la fois), puis les autres ---
+    val entryKind = if (entryDialogHandled) null else brouterEntryDialogKind(availability)
+    val activeFailure = reopenedFailure ?: failureQueue.head(draft)
+    val brouterKind = entryKind ?: activeFailure?.let { brouterDialogKind(it.result) }
+    if (brouterKind != null) {
+        BRouterDialog(
+            kind = brouterKind,
+            onInstall = {
+                dismissBRouterDialog(entryKind != null, reopenedFailure, activeFailure, { entryDialogHandled = true }, { reopenedFailure = null }) {
+                    failureQueue = failureQueue.dismiss(it)
+                }
+                launchBRouterIntent(BRouterEngine.storeIntent())
+            },
+            onOpenBRouter = {
+                dismissBRouterDialog(entryKind != null, reopenedFailure, activeFailure, { entryDialogHandled = true }, { reopenedFailure = null }) {
+                    failureQueue = failureQueue.dismiss(it)
+                }
+                launchBRouterIntent(BRouterEngine.openSilentlyIntent())
+            },
+            onDismiss = {
+                dismissBRouterDialog(entryKind != null, reopenedFailure, activeFailure, { entryDialogHandled = true }, { reopenedFailure = null }) {
+                    failureQueue = failureQueue.dismiss(it)
+                }
+            },
+        )
+        return
+    }
+
+    operationRefusal?.let { message ->
+        OperationRefusalDialog(message = message, onDismiss = { operationRefusal = null })
+        return
+    }
+
+    if (showNameDialog) {
+        TrackNameDialog(
+            title = stringResource(R.string.route_save_dialog_title),
+            suggestedName = "",
+            onConfirm = ::save,
+            // Q46 : « Annuler » ramène à la construction, boucle comprise.
+            onDismiss = { showNameDialog = false },
+        )
+        return
+    }
+
+    if (showQuitDialog) {
+        QuitDialog(onConfirm = { showQuitDialog = false; onClose() }, onDismiss = { showQuitDialog = false })
+        return
+    }
+
+    when (val m = menu) {
+        RouteMenu.None -> Unit
+        is RouteMenu.Leg -> {
+            val leg = draft.legs.getOrNull(m.legIndex)
+            if (leg == null) {
+                menu = RouteMenu.None
+            } else {
+                LegMenuDialog(
+                    legNumber = m.legIndex + 1,
+                    mode = leg.mode,
+                    stats = viewModel.legStats(m.legIndex),
+                    onChangeMode = { newMode ->
+                        viewModel.setLegMode(m.legIndex, newMode)
+                        menu = RouteMenu.None
+                    },
+                    onInsert = {
+                        menu = RouteMenu.None
+                        mode = RouteEditMode.Insert(m.legIndex)
+                    },
+                    onDismiss = { menu = RouteMenu.None },
+                )
+            }
+        }
+        is RouteMenu.Point -> {
+            if (m.pointIndex !in draft.points.indices) {
+                menu = RouteMenu.None
+            } else {
+                PointMenuDialog(
+                    pointNumber = m.pointIndex + 1,
+                    elevationMeters = viewModel.pointElevation(m.pointIndex),
+                    deleteDetailApplies = deleteDetailApplies(draft, m.pointIndex),
+                    onMove = {
+                        menu = RouteMenu.None
+                        mode = RouteEditMode.Move(m.pointIndex)
+                    },
+                    onDelete = {
+                        menu = RouteMenu.None
+                        viewModel.deletePoint(m.pointIndex)
+                    },
+                    onDismiss = { menu = RouteMenu.None },
+                )
+            }
+        }
+    }
+}
+
+/** Ferme le dialogue BRouter affiché : celui de l'entrée, celui rouvert par le bouton, ou la tête de la file. */
+private fun dismissBRouterDialog(
+    isEntry: Boolean,
+    reopened: LegFailure?,
+    active: LegFailure?,
+    markEntryHandled: () -> Unit,
+    clearReopened: () -> Unit,
+    dismissQueued: (legId: Long) -> Unit,
+) {
+    when {
+        isEntry -> markEntryHandled()
+        reopened != null -> clearReopened()
+        active != null -> dismissQueued(active.legId)
+    }
+}
+
+/** Lance [intent] sans jamais faire planter l'app : pas de magasin, pas d'activité, rien ne se passe. */
+private fun launchSafely(context: Context, intent: Intent): Boolean = try {
+    context.startActivity(intent)
+    true
+} catch (e: ActivityNotFoundException) {
+    false
+} catch (e: SecurityException) {
+    false
+}

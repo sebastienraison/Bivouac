@@ -1,0 +1,253 @@
+package com.bivouac.app.ui.route
+
+import android.view.Gravity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddLocation
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Straight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
+import com.bivouac.app.R
+import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.route.LegMode
+import com.bivouac.app.ui.components.ChoiceOptionCard
+import com.bivouac.app.ui.components.formatGroupedInt
+import com.bivouac.app.ui.components.formatKm1
+
+/**
+ * RIC-23 : pose la fenêtre en bas de l'écran, sous le tracé, comme sur la maquette : le tronçon
+ * surligné reste visible au-dessus. À placer dans le contenu d'un AlertDialog.
+ */
+@Composable
+private fun BottomAnchoredDialogEffect() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect {
+        window?.setGravity(Gravity.BOTTOM)
+    }
+}
+
+/** RIC-23 : en-tête de la fenêtre d'un tronçon : longueur, D+ et D-, même formatage que la Planification. */
+@Composable
+private fun legStatsLine(stats: TrackStats): String = stringResource(
+    R.string.route_segment_stats,
+    formatKm1(stats.distanceMeters / 1000),
+    formatGroupedInt(stats.elevationGainMeters),
+    formatGroupedInt(stats.elevationLossMeters),
+)
+
+/** Fenêtre de l'appui long sur un tronçon (maquette, écrans 4 et 6). */
+@Composable
+internal fun LegMenuDialog(
+    legNumber: Int,
+    mode: LegMode,
+    stats: TrackStats?,
+    onChangeMode: (LegMode) -> Unit,
+    onInsert: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                if (mode == LegMode.STRAIGHT) {
+                    stringResource(R.string.route_segment_straight_title, legNumber)
+                } else {
+                    stringResource(R.string.route_segment_title, legNumber)
+                },
+            )
+        },
+        text = {
+            BottomAnchoredDialogEffect()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Omise si le tronçon n'est pas calculé.
+                if (stats != null) {
+                    Text(
+                        legStatsLine(stats),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (mode == LegMode.STRAIGHT) {
+                    ChoiceOptionCard(
+                        icon = Icons.Default.Route,
+                        title = stringResource(R.string.route_segment_follow_option),
+                        subtitle = stringResource(R.string.route_segment_follow_option_detail),
+                        onClick = { onChangeMode(LegMode.TRAILS) },
+                    )
+                } else {
+                    ChoiceOptionCard(
+                        icon = Icons.Default.Straight,
+                        title = stringResource(R.string.route_segment_straight_option),
+                        subtitle = stringResource(R.string.route_segment_straight_option_detail),
+                        onClick = { onChangeMode(LegMode.STRAIGHT) },
+                    )
+                }
+                ChoiceOptionCard(
+                    icon = Icons.Default.AddLocation,
+                    title = stringResource(R.string.route_segment_insert_option),
+                    subtitle = stringResource(R.string.route_segment_insert_option_detail),
+                    onClick = onInsert,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel_button)) }
+        },
+    )
+}
+
+/** Fenêtre de l'appui long sur un point (maquette, écran 7). */
+@Composable
+internal fun PointMenuDialog(
+    pointNumber: Int,
+    elevationMeters: Double?,
+    deleteDetailApplies: Boolean,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.route_point_title, pointNumber)) },
+        text = {
+            BottomAnchoredDialogEffect()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Omise si le point n'a pas d'altitude.
+                if (elevationMeters != null) {
+                    Text(
+                        stringResource(R.string.route_point_altitude, formatGroupedInt(elevationMeters)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ChoiceOptionCard(
+                    icon = Icons.Default.OpenWith,
+                    title = stringResource(R.string.route_point_move_option),
+                    subtitle = stringResource(R.string.route_point_move_option_detail),
+                    onClick = onMove,
+                )
+                ChoiceOptionCard(
+                    icon = Icons.Default.Delete,
+                    title = stringResource(R.string.route_point_delete_option),
+                    // Les « deux tronçons voisins » n'existent que pour un point intérieur.
+                    subtitle = if (deleteDetailApplies) stringResource(R.string.route_point_delete_option_detail) else "",
+                    onClick = onDelete,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel_button)) }
+        },
+    )
+}
+
+/** « Abandonner le parcours ? » : la croix ou le retour système, avec au moins un point posé. */
+@Composable
+internal fun QuitDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.route_quit_dialog_title)) },
+        text = { Text(stringResource(R.string.route_quit_dialog_body)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(stringResource(R.string.route_quit_dialog_confirm)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel_button)) }
+        },
+    )
+}
+
+/**
+ * Message d'une opération longue en cours, refusé à l'enregistrement : même composant que
+ * l'app emploie déjà pour ce message (dialogue à simple acquittement, comme le Journal).
+ */
+@Composable
+internal fun OperationRefusalDialog(message: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok_button)) }
+        },
+    )
+}
+
+/**
+ * Les dialogues BRouter (maquette, écran 8). [onInstall] ouvre le magasin, [onOpenBRouter] ouvre
+ * BRouter ; les deux sont lancés par l'appelant, qui retient qu'il part et rafraîchit au retour.
+ */
+@Composable
+internal fun BRouterDialog(
+    kind: BRouterDialogKind,
+    onInstall: () -> Unit,
+    onOpenBRouter: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val closeButton: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.route_brouter_close_button)) }
+    }
+    when (kind) {
+        BRouterDialogKind.NotInstalled -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.route_brouter_not_installed_title)) },
+            text = { Text(stringResource(R.string.route_brouter_not_installed_body)) },
+            confirmButton = {
+                TextButton(onClick = onInstall) { Text(stringResource(R.string.route_brouter_install_button)) }
+            },
+            dismissButton = closeButton,
+        )
+        BRouterDialogKind.NotReady -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.route_brouter_not_ready_title)) },
+            text = { Text(stringResource(R.string.route_brouter_not_ready_body)) },
+            confirmButton = {
+                TextButton(onClick = onOpenBRouter) { Text(stringResource(R.string.route_brouter_open_button)) }
+            },
+            dismissButton = closeButton,
+        )
+        is BRouterDialogKind.MissingData -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.route_brouter_missing_data_title)) },
+            text = { Text(boldTile(stringResource(R.string.route_brouter_missing_data_body, kind.tile), kind.tile)) },
+            confirmButton = {
+                TextButton(onClick = onOpenBRouter) { Text(stringResource(R.string.route_brouter_open_button)) }
+            },
+            dismissButton = closeButton,
+        )
+        is BRouterDialogKind.Error -> AlertDialog(
+            onDismissRequest = onDismiss,
+            text = { Text(stringResource(R.string.route_brouter_error, kind.message)) },
+            confirmButton = closeButton,
+        )
+    }
+}
+
+/** Le nom du carré en gras dans la phrase, comme sur la maquette. */
+private fun boldTile(text: String, tile: String): AnnotatedString = buildAnnotatedString {
+    val start = text.indexOf(tile)
+    if (start < 0 || tile.isEmpty()) {
+        append(text)
+    } else {
+        append(text.substring(0, start))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(tile) }
+        append(text.substring(start + tile.length))
+    }
+}
