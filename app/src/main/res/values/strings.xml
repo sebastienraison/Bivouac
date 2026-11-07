@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v25.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v26.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v25.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v26.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -63,7 +63,7 @@
 
     <!-- Import GPX -->
     <string name="gpximport_empty_title">No track being planned</string>
-    <string name="gpximport_empty_subtitle">Open a track to start placing bivouac points.</string>
+    <string name="gpximport_empty_subtitle">Open a track, or create a route on the map.</string>
     <string name="gpximport_open_track_button">Open a track</string>
 
     <!-- Journal liste -->
@@ -666,4 +666,48 @@
     <!-- Formats (dates, nombres, unités) -->
     <string name="app_language_tag">en</string>
     <string name="bivouac_detected_gap_hours_minutes">%1$dh %2$sm</string>
+
+    <!-- Création de parcours (RIC-23) -->
+    <string name="route_create_button">Create a route</string>
+    <string name="route_create_title">New route</string>
+    <plurals name="route_create_stats">
+        <item quantity="one">%1$s km · +%2$s m · %3$d point</item>
+        <item quantity="other">%1$s km · +%2$s m · %3$d points</item>
+    </plurals>
+    <string name="route_create_stats_loop">%1$s km · +%2$s m · loop</string>
+    <string name="route_create_undo_description">Undo the last action</string>
+    <string name="route_create_quit_description">Leave route creation</string>
+    <string name="route_create_finish_button">Route done</string>
+    <string name="route_create_hint">Tap: next point. Long press: edit a point or a section.</string>
+    <string name="route_save_dialog_title">Save the route</string>
+    <string name="route_quit_dialog_title">Discard the route?</string>
+    <string name="route_quit_dialog_body">The placed points will be lost.</string>
+    <string name="route_quit_dialog_confirm">Discard</string>
+    <string name="route_segment_title">Section %1$d</string>
+    <string name="route_segment_straight_title">Section %1$d · straight line</string>
+    <string name="route_segment_stats">%1$s km · +%2$s m · -%3$s m</string>
+    <string name="route_segment_straight_option">Go in a straight line</string>
+    <string name="route_segment_straight_option_detail">Ignores trails between these two points.</string>
+    <string name="route_segment_insert_option">Insert a waypoint</string>
+    <string name="route_segment_insert_option_detail">Forces the route through a place picked on the map.</string>
+    <string name="route_segment_follow_option">Follow trails</string>
+    <string name="route_segment_follow_option_detail">Recalculates this section along paths.</string>
+    <string name="route_insert_mode_text">Tap the map to place the waypoint</string>
+    <string name="route_move_mode_text">Tap the map at the point\'s new location</string>
+    <string name="route_point_title">Point %1$d</string>
+    <string name="route_point_altitude">Elevation %1$s m</string>
+    <string name="route_point_move_option">Move</string>
+    <string name="route_point_move_option_detail">Then tap the map at the new location.</string>
+    <string name="route_point_delete_option">Delete</string>
+    <string name="route_point_delete_option_detail">The two neighbouring sections become one, recalculated.</string>
+    <string name="route_brouter_missing_data_title">Missing data</string>
+    <string name="route_brouter_missing_data_body">BRouter has no data for this area (tile %1$s): download it in BRouter.</string>
+    <string name="route_brouter_open_button">Open BRouter</string>
+    <string name="route_brouter_close_button">Close</string>
+    <string name="route_brouter_not_installed_title">BRouter is not installed</string>
+    <string name="route_brouter_not_installed_body">Routes are calculated by BRouter, a free app installed separately.</string>
+    <string name="route_brouter_install_button">Install BRouter</string>
+    <string name="route_brouter_not_ready_title">BRouter is not ready</string>
+    <string name="route_brouter_not_ready_body">BRouter must be opened once, with the data for the area downloaded.</string>
+    <string name="route_brouter_error">Route calculation failed: %1$s</string>
 </resources>

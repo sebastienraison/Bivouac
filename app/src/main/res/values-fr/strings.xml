@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v25.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v26.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v25.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v26.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -64,7 +64,7 @@
 
     <!-- Import GPX -->
     <string name="gpximport_empty_title">Aucune trace en préparation</string>
-    <string name="gpximport_empty_subtitle">Ouvrir une trace pour commencer à placer des points de bivouac.</string>
+    <string name="gpximport_empty_subtitle">Ouvrir une trace, ou créer un parcours sur la carte.</string>
     <string name="gpximport_open_track_button">Ouvrir une trace</string>
 
     <!-- Journal liste -->
@@ -700,4 +700,49 @@
     <!-- Formats (dates, nombres, unités) -->
     <string name="app_language_tag">fr</string>
     <string name="bivouac_detected_gap_hours_minutes">%1$dh%2$s</string>
+
+    <!-- Création de parcours (RIC-23) -->
+    <string name="route_create_button">Créer un parcours</string>
+    <string name="route_create_title">Nouveau parcours</string>
+    <plurals name="route_create_stats">
+        <item quantity="one">%1$s km · D+ %2$s m · %3$d point</item>
+        <item quantity="many">%1$s km · D+ %2$s m · %3$d points</item>
+        <item quantity="other">%1$s km · D+ %2$s m · %3$d points</item>
+    </plurals>
+    <string name="route_create_stats_loop">%1$s km · D+ %2$s m · boucle</string>
+    <string name="route_create_undo_description">Annuler la dernière action</string>
+    <string name="route_create_quit_description">Quitter la création</string>
+    <string name="route_create_finish_button">Parcours terminé</string>
+    <string name="route_create_hint">Appui court : point suivant. Appui long : modifier un point ou un tronçon.</string>
+    <string name="route_save_dialog_title">Enregistrer le parcours</string>
+    <string name="route_quit_dialog_title">Abandonner le parcours ?</string>
+    <string name="route_quit_dialog_body">Les points posés seront perdus.</string>
+    <string name="route_quit_dialog_confirm">Abandonner</string>
+    <string name="route_segment_title">Tronçon %1$d</string>
+    <string name="route_segment_straight_title">Tronçon %1$d · ligne droite</string>
+    <string name="route_segment_stats">%1$s km · D+ %2$s m · D- %3$s m</string>
+    <string name="route_segment_straight_option">Aller en ligne droite</string>
+    <string name="route_segment_straight_option_detail">Ignore les sentiers entre ces deux points.</string>
+    <string name="route_segment_insert_option">Insérer un point de passage</string>
+    <string name="route_segment_insert_option_detail">Force le passage par un lieu choisi sur la carte.</string>
+    <string name="route_segment_follow_option">Suivre les sentiers</string>
+    <string name="route_segment_follow_option_detail">Recalcule ce tronçon par les chemins.</string>
+    <string name="route_insert_mode_text">Toucher la carte pour placer le point de passage</string>
+    <string name="route_move_mode_text">Toucher la carte à la nouvelle place du point</string>
+    <string name="route_point_title">Point %1$d</string>
+    <string name="route_point_altitude">Altitude %1$s m</string>
+    <string name="route_point_move_option">Déplacer</string>
+    <string name="route_point_move_option_detail">Toucher ensuite la carte à la nouvelle place.</string>
+    <string name="route_point_delete_option">Supprimer</string>
+    <string name="route_point_delete_option_detail">Les deux tronçons voisins n\'en font plus qu\'un, recalculé.</string>
+    <string name="route_brouter_missing_data_title">Données manquantes</string>
+    <string name="route_brouter_missing_data_body">BRouter n\'a pas les données de cette zone (carré %1$s) : elles se téléchargent dans BRouter.</string>
+    <string name="route_brouter_open_button">Ouvrir BRouter</string>
+    <string name="route_brouter_close_button">Fermer</string>
+    <string name="route_brouter_not_installed_title">BRouter n\'est pas installé</string>
+    <string name="route_brouter_not_installed_body">Les itinéraires sont calculés par BRouter, une application libre à installer à part.</string>
+    <string name="route_brouter_install_button">Installer BRouter</string>
+    <string name="route_brouter_not_ready_title">BRouter n\'est pas prêt</string>
+    <string name="route_brouter_not_ready_body">BRouter doit être ouvert une fois, avec les données de la zone téléchargées.</string>
+    <string name="route_brouter_error">Calcul impossible : %1$s</string>
 </resources>
