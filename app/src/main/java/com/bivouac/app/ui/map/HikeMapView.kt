@@ -97,6 +97,7 @@ import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -351,6 +352,9 @@ fun HikeMapView(
         MapView(context).apply {
             setTileSource(selectedLayer.tileSource)
             setMultiTouchControls(true)
+            // RIC-23, lot E : pas de boutons de zoom osmdroid, ils chevauchaient le bouton du bas
+            // sur l'écran de création et le tiroir les recouvrait en Planification.
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             setMinZoomLevel(MIN_ZOOM)
             setMaxZoomLevel(MAX_ZOOM)
             controller.setZoom(defaultMapZoom())
