@@ -783,7 +783,11 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
         val points = _bivouacPoints.value
         val bankedId = _currentBankedId.value
-        withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
+        // RIC-23 (lot D2) : tourne à chaque geste, aucun dialogue : un échec est journalisé et l'app
+        // ne plante plus. La session précédente reste entière sur le disque (écriture sûre).
+        runWriting(TAG, "Échec de l'enregistrement automatique de la session de Planification") {
+            withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
+        }
     }
 
     fun previewBivouacDrag(id: String, trackPointIndex: Int) {

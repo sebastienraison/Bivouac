@@ -215,6 +215,34 @@ class GpxImportWriteFailureTest {
         assertEquals("Boucle test", viewModel.bankedTraces.value.single().name)
     }
 
+    // --- Enregistrement automatique de la session ----------------------------------------------
+
+    @Test
+    fun aFailedAutoSaveNeitherThrowsNorShowsAMessage() {
+        val id = openedBankedEntry()
+        val sessionFile = PlanificationGpxStore.resolve(application, PlanificationGpxStore.savedRelativePath())
+        // Les enregistrements automatiques de l'ouverture finissent avant qu'on occupe le temporaire.
+        waitUntil { sessionFile.exists() }
+        Thread.sleep(300)
+        shadowOf(Looper.getMainLooper()).idle()
+        blockTemp(sessionFile)
+
+        // Chaque geste enregistre la session : sans filet, cette écriture échouée lèverait dans
+        // viewModelScope et ferait tomber l'app.
+        viewModel.addBivouacPoint(1)
+        viewModel.addBivouacPoint(2)
+        viewModel.removeBivouacPoint(viewModel.bivouacPoints.value.first().id)
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(200)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(2), viewModel.bivouacPoints.value.map { it.trackPointIndex })
+        assertTrue(viewModel.dirty.value)
+        assertEquals(id, viewModel.currentBankedId.value)
+        assertNull("aucun dialogue pour l'enregistrement automatique", viewModel.writeFailure.value)
+        assertFalse(viewModel.uiState.value is GpxImportUiState.Error)
+    }
+
     private fun waitUntil(timeoutMillis: Long = 10_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMillis
         while (System.currentTimeMillis() < deadline) {
