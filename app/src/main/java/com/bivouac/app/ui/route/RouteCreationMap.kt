@@ -1,12 +1,16 @@
 package com.bivouac.app.ui.route
 
 import android.graphics.Color as AndroidColor
+import android.graphics.DashPathEffect
 import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +59,7 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
 
 private const val POSITION_SAVE_DEBOUNCE_MS = 500L
 
@@ -65,6 +70,31 @@ private const val WAYPOINT_STROKE_DP = 3.5f
 // Maquette : tronçon surligné, 16 dp sous le tracé de 4 dp.
 private const val HIGHLIGHT_WIDTH_DP = 16f
 private const val FAILED_LEG_WIDTH_DP = 2f
+
+/**
+ * RIC-23 (lot D3) : les polylines des tronçons en calcul actuellement sur la carte, dans l'ordre. Vidée
+ * et remplie par chaque [renderRoute] ; l'animation ne fait que changer leur décalage de motif, puis
+ * redessine la carte : aucun calque n'est reconstruit à chaque image.
+ */
+private class ComputingLegLines {
+    val lines = ArrayList<Polyline>()
+
+    /** Vrai pendant que l'animation tourne : les polylines créées entre deux images partent déjà décalées. */
+    var animating = false
+
+    fun phasePx(density: Float): Float =
+        ComputingLegDashes.phasePx(SystemClock.uptimeMillis(), density, animating)
+
+    fun applyPhase(density: Float) {
+        val effect = dashEffect(density, phasePx(density))
+        for (line in lines) line.paint.pathEffect = effect
+    }
+}
+
+private fun dashEffect(density: Float, phasePx: Float) = DashPathEffect(
+    floatArrayOf(ComputingLegDashes.DASH_ON_DP * density, ComputingLegDashes.DASH_OFF_DP * density),
+    phasePx,
+)
 
 /** RIC-23 : ce que la carte de création remonte à l'écran. */
 internal class RouteMapCallbacks(
@@ -125,6 +155,26 @@ internal fun RouteCreationMap(
     val lastLayer = remember { mutableStateOf(selectedLayer) }
     val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
     val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density) }
+    val computingLines = remember(mapView) { ComputingLegLines() }
+
+    // Lot D3 : l'indicateur de calcul. Ne tourne que pendant qu'un tronçon calcule (la clé change
+    // dès que le dernier a répondu : l'effet est annulé, plus rien ne bouge ni ne se redessine) et
+    // seulement si Android autorise les animations (échelle de durée > 0, relue à chaque calcul).
+    val hasComputingLeg = ComputingLegDashes.hasComputingLeg(draft)
+    LaunchedEffect(mapView, hasComputingLeg) {
+        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        if (!ComputingLegDashes.shouldAnimate(hasComputingLeg, scale)) return@LaunchedEffect
+        computingLines.animating = true
+        try {
+            while (true) {
+                computingLines.applyPhase(density)
+                mapView.invalidate()
+                delay(ComputingLegDashes.FRAME_INTERVAL_MS)
+            }
+        } finally {
+            computingLines.animating = false
+        }
+    }
 
     val coroutineScope = rememberCoroutineScope()
     DisposableEffect(mapView) {
@@ -186,7 +236,7 @@ internal fun RouteCreationMap(
                     view.setTileSource(selectedLayer.tileSource)
                     lastLayer.value = selectedLayer
                 }
-                renderRoute(view, draft, bivouacs, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value)
+                renderRoute(view, draft, bivouacs, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines)
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
@@ -265,10 +315,12 @@ private fun renderRoute(
     copyrightOverlay: WrappingCopyrightOverlay,
     eventsOverlay: MapEventsOverlay,
     attributionTopInsetDp: Float,
+    computingLines: ComputingLegLines,
 ) {
     val context = mapView.context
     val density = context.resources.displayMetrics.density
     mapView.overlays.clear()
+    computingLines.lines.clear()
 
     // Mention de la couche : sous le bandeau du haut et à gauche des contrôles. Satellite : voir
     // EsriAttributionLink (la mention est alors un texte Compose).
@@ -289,8 +341,14 @@ private fun renderRoute(
             mapView.overlays.add(trackPolyline(mapView, geometry, R.color.route_leg_highlight, HIGHLIGHT_WIDTH_DP, dashed = false))
         }
         when (val state = leg.state) {
-            // Le calcul dure 0,2 s : rien en attendant.
-            LegState.Computing -> Unit
+            // Lot D3 : un calcul peut durer plusieurs secondes. Pointillés gris droits entre les deux
+            // points, animés par RouteCreationMap (seul leur décalage change) ; voir ComputingLegDashes.
+            LegState.Computing -> mapView.overlays.add(
+                trackPolyline(mapView, geometry, R.color.marker_tail_neutral, ComputingLegDashes.WIDTH_DP, dashed = true).apply {
+                    paint.pathEffect = dashEffect(density, computingLines.phasePx(density))
+                    computingLines.lines.add(this)
+                },
+            )
             // Trait droit fin et neutre : les deux points restent reliés.
             is LegState.Failed ->
                 mapView.overlays.add(trackPolyline(mapView, geometry, R.color.marker_tail_neutral, FAILED_LEG_WIDTH_DP, dashed = false))
