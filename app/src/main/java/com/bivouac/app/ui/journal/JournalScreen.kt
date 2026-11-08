@@ -172,6 +172,7 @@ import com.bivouac.app.ui.components.toDisplayFigures
 import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.toDurationDisplay
 import com.bivouac.app.ui.components.formatGroupedInt
+import com.bivouac.app.ui.components.WriteFailureDialog
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.components.rememberThreeStopDrawerState
@@ -270,6 +271,7 @@ fun JournalScreen(
     val photoCaptionTarget by viewModel.photoCaptionTarget.collectAsStateWithLifecycle()
     val photoPlacementTarget by viewModel.photoPlacementTarget.collectAsStateWithLifecycle()
     val photoError by viewModel.photoError.collectAsStateWithLifecycle()
+    val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
     val photoAddReport by viewModel.photoAddReport.collectAsStateWithLifecycle()
     val photosDirty by viewModel.photosDirty.collectAsStateWithLifecycle()
     val photoOperationProgress by viewModel.photoOperationProgress.collectAsStateWithLifecycle()
@@ -958,6 +960,9 @@ fun JournalScreen(
             },
         )
     }
+
+    // RIC-23 (lot D2) : message commun d'un échec d'écriture demandée (renommer, étiquettes et note).
+    writeFailure?.let { failure -> WriteFailureDialog(failure, onDismiss = viewModel::dismissWriteFailure) }
 
     photoAddReport?.let { report ->
         AlertDialog(

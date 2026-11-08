@@ -94,6 +94,8 @@ import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.ui.components.FullScreenEmptyState
 import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.components.StatsRows
+import com.bivouac.app.ui.components.WriteFailureDialog
+import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.map.HikeMapView
@@ -243,6 +245,7 @@ fun GpxImportScreen(
     val pendingDuplicateName by viewModel.pendingDuplicateName.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val bankOpenError by viewModel.bankOpenError.collectAsStateWithLifecycle()
+    val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
 
     val selectedLayer by viewModel.selectedLayer.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
@@ -566,11 +569,23 @@ fun GpxImportScreen(
                     // changements de configuration, cf. Lint LocalContextGetResourceValueCall.
                     val baseName = loaded.track.name ?: defaultTrackName
                     val dayName = String.format(Locale.getDefault(), segmentExportNameFormat, baseName, index + 1)
-                    context.startActivity(GpxExporter.openIntent(context, segment.points, dayName))
+                    // RIC-23 (lot D2) : l'écriture du fichier se fait ici, dans le gestionnaire de
+                    // toucher : un échec affiche le message commun, aucune autre app ne s'ouvre.
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX d'un jour") {
+                        GpxExporter.openIntent(context, segment.points, dayName)
+                    }.fold(
+                        onSuccess = { intent -> context.startActivity(intent) },
+                        onFailure = viewModel::reportWriteFailure,
+                    )
                 },
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
-                    context.startActivity(GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors))
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") {
+                        GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors)
+                    }.fold(
+                        onSuccess = { intent -> context.startActivity(intent) },
+                        onFailure = viewModel::reportWriteFailure,
+                    )
                 },
                 onWeatherClick = { point ->
                     val url = MeteoblueLink.forCoordinates(point.latitude, point.longitude)
@@ -679,6 +694,10 @@ fun GpxImportScreen(
         )
     }
 
+    // RIC-23 (lot D2) : message commun d'un échec d'écriture demandée (enregistrer, dupliquer,
+    // renommer, modifier un parcours, export GPX).
+    writeFailure?.let { failure -> WriteFailureDialog(failure, onDismiss = viewModel::dismissWriteFailure) }
+
     // RIC-127 (suite) : popup plutôt qu'écran plein : voir la kdoc de bankOpenError.
     bankOpenError?.let { message ->
         AlertDialog(
@@ -691,6 +710,8 @@ fun GpxImportScreen(
         )
     }
 }
+
+private const val EXPORT_LOG_TAG = "GpxImportScreen"
 
 // Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur d'un bouton flottant
 // étendu (56 dp) et l'écart de la colonne qui les empile (8 dp) quand les deux boutons de la

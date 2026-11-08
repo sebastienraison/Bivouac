@@ -49,6 +49,8 @@ import com.bivouac.app.data.photo.adjustments
 import com.bivouac.app.data.photo.withAdjustments
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SettingsPreferences
+import com.bivouac.app.ui.components.WriteFailure
+import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.map.MapLayer
 import java.time.LocalDate
 import java.time.ZoneId
@@ -556,6 +558,16 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     private val _photoError = MutableStateFlow<String?>(null)
     val photoError: StateFlow<String?> = _photoError.asStateFlow()
 
+    // RIC-23 (lot D2) : l'échec d'une écriture demandée par l'utilisateur dans le Journal (renommer
+    // une sortie, étiquettes et note d'une sortie), message commun à toute l'app : voir
+    // WriteFailure. Distinct de photoError, dont les messages propres ne changent pas.
+    private val _writeFailure = MutableStateFlow<WriteFailure?>(null)
+    val writeFailure: StateFlow<WriteFailure?> = _writeFailure.asStateFlow()
+
+    fun dismissWriteFailure() {
+        _writeFailure.value = null
+    }
+
     // Non nul quand un lot d'ajout s'est terminé avec quelque chose à signaler : voir addPhotos
     // pour ce qui compte comme tel.
     private val _photoAddReport = MutableStateFlow<PhotoAddReport?>(null)
@@ -946,7 +958,14 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         val entry = currentEntry() ?: return
         val trimmed = name.trim().ifBlank { return }
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repository.rename(entry.id, trimmed) }
+            // RIC-23 (lot D2) : un échec d'écriture affiche le message commun, l'ancien nom reste
+            // affiché (rien n'est modifié en mémoire avant que l'écriture ait réussi).
+            runWriting(TAG, "Échec du renommage d'une sortie du Journal") {
+                withContext(Dispatchers.IO) { repository.rename(entry.id, trimmed) }
+            }.onFailure {
+                _writeFailure.value = WriteFailure.of(it)
+                return@launch
+            }
             _tracks.value = _tracks.value.map { if (it.id == entry.id) it.copy(name = trimmed) else it }
             val state = _uiState.value as? JournalUiState.Detail
             if (state != null && state.entry.id == entry.id) {
@@ -1037,10 +1056,17 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
             // NonCancellable, mais la coroutine qui la suit ne l'est pas, et un verrou resté posé
             // paralyserait sauvegarde et restauration jusqu'au prochain lancement de l'app.
             try {
+                // RIC-23 (lot D2) : posé par le bloc ci-dessous quand l'écriture des étiquettes ou de
+                // la note échoue (jamais les photos, qui gardent leur traitement).
+                var detailsError: Throwable? = null
                 val photoFailures = withContext(NonCancellable + Dispatchers.IO) {
-                    (tags - previousTags).forEach { repository.addTag(entry.id, it) }
-                    (previousTags - tags).forEach { repository.removeTag(entry.id, it) }
-                    repository.updateNote(entry.id, note)
+                    detailsError = runWriting(TAG, "Échec de l'enregistrement des étiquettes et de la note") {
+                        (tags - previousTags).forEach { repository.addTag(entry.id, it) }
+                        (previousTags - tags).forEach { repository.removeTag(entry.id, it) }
+                        repository.updateNote(entry.id, note)
+                    }.exceptionOrNull()
+                    // Rien d'autre n'est écrit : les photos attendent le prochain essai.
+                    if (detailsError != null) return@withContext 0
                     var failures = 0
                     if (photoWork > 0) {
                         var done = 0
@@ -1066,6 +1092,13 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 }
                 transitPathsBeingCommitted -= inFlightPaths.toSet()
                 _photoOperationProgress.value = null
+                // Lot D2 : l'état d'avant le geste est conservé (brouillon intact, écran d'édition
+                // ouvert, [onFinished] non appelé), le message commun s'affiche : réessayer est possible
+                // (ajout d'étiquette ignoré s'il existe déjà, suppression et note idempotentes).
+                detailsError?.let {
+                    _writeFailure.value = WriteFailure.of(it)
+                    return@launch
+                }
                 // Vidées après l'écriture, jamais avant : les vignettes en transit tiennent
                 // l'affichage jusqu'à ce que la liste relue prenne le relais, sinon elles
                 // disparaîtraient le temps d'un aller-retour disque. Le doublon que ce recouvrement
@@ -2316,6 +2349,8 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private companion object {
+        const val TAG = "JournalViewModel"
+
         /**
          * RIC-149 : les chemins de transit qu'un enregistrement est en train de déplacer.
          *

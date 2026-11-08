@@ -26,6 +26,8 @@ import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SettingsPreferences
 import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.ui.components.WriteFailure
+import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.map.MapLayer
 import java.io.IOException
 import java.util.UUID
@@ -63,6 +65,10 @@ sealed interface DeleteTarget {
 }
 
 class GpxImportViewModel(application: Application) : AndroidViewModel(application) {
+
+    private companion object {
+        const val TAG = "GpxImportViewModel"
+    }
 
     private val repository = SavedTrackRepository(application)
     private val bankRepository = BankedTrackRepository(application)
@@ -164,6 +170,21 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _bankOpenError.value = null
     }
 
+    // RIC-23 (lot D2) : l'échec d'une écriture demandée par l'utilisateur (enregistrer, dupliquer,
+    // renommer, modifier un parcours), message commun à tous les gestes : voir WriteFailure. Posé
+    // APRÈS que l'état d'avant le geste a été conservé ; l'écran l'affiche en popup par-dessus.
+    private val _writeFailure = MutableStateFlow<WriteFailure?>(null)
+    val writeFailure: StateFlow<WriteFailure?> = _writeFailure.asStateFlow()
+
+    fun dismissWriteFailure() {
+        _writeFailure.value = null
+    }
+
+    /** Pour les écritures faites par l'écran lui-même (export GPX) : même message, même dialogue. */
+    fun reportWriteFailure(error: Throwable) {
+        _writeFailure.value = WriteFailure.of(error)
+    }
+
     init {
         refreshBankedTraces()
     }
@@ -233,11 +254,12 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
             // donc échouer sur un fichier devenu illisible. Pas de _uiState.Error ici à dessein :
             // cette fonction peut s'exécuter pendant qu'une AUTRE trace est ouverte à l'écran
             // (rename depuis la liste de la banque), écraser tout l'écran pour un échec sur une
-            // entrée différente serait pire que l'absence de retour visuel. Juste empêcher le
-            // crash pour l'instant : un vrai retour utilisateur (snackbar ?) reste à définir, voir
-            // RIC-127 pour la discussion.
-            runCatching { withContext(Dispatchers.IO) { bankRepository.rename(id, name) } }
-                .onFailure { Log.e("GpxImportViewModel", "Échec du renommage d'une trace de la banque", it) }
+            // entrée différente serait pire. RIC-23 (lot D2) : le retour utilisateur est le message
+            // commun d'échec d'écriture (writeFailure), en popup ; la liste garde l'ancien nom,
+            // l'écriture étant sûre (ancien fichier et ancienne ligne intacts).
+            runWriting(TAG, "Échec du renommage d'une trace de la banque") {
+                withContext(Dispatchers.IO) { bankRepository.rename(id, name) }
+            }.onFailure { _writeFailure.value = WriteFailure.of(it) }
             refreshBankedTraces()
         }
     }
@@ -266,6 +288,10 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
 
     // RIC-23 : corps de saveToBank, extrait tel quel pour que openCreatedRoute l'attende dans sa
     // propre coroutine (sous le verrou d'import) au lieu d'en lancer une autre.
+    //
+    // Lot D2 : un échec d'écriture (message commun) laisse tout comme avant le geste : la trace reste
+    // ouverte, non enregistrée (dirty et id courant inchangés), et elle ne se ferme pas même si
+    // [thenClose] le demandait ; l'utilisateur peut réessayer par « Enregistrer ».
     private suspend fun writeToBank(
         state: GpxImportUiState.Loaded,
         points: List<BivouacPoint>,
@@ -273,8 +299,14 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         thenClose: Boolean,
     ) {
         val renamedTrack = state.track.copy(name = name)
-        val id = withContext(Dispatchers.IO) {
-            bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
+        val saved = runWriting(TAG, "Échec de l'enregistrement dans la banque") {
+            withContext(Dispatchers.IO) {
+                bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
+            }
+        }
+        val id = saved.getOrElse {
+            _writeFailure.value = WriteFailure.of(it)
+            return
         }
         _currentBankedId.value = id
         _uiState.value = state.copy(track = renamedTrack)
@@ -288,13 +320,20 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     // Always creates a new entry (new id) and switches the current session onto it.
+    // RIC-23 (lot D2) : un échec d'écriture (message commun) laisse la session sur l'entrée d'origine.
     private fun duplicateToBank(name: String) {
         val state = _uiState.value as? GpxImportUiState.Loaded ?: return
         val points = _bivouacPoints.value
         val renamedTrack = state.track.copy(name = name)
         viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) {
-                bankRepository.save(null, name, renamedTrack, points, state.stats)
+            val saved = runWriting(TAG, "Échec de la duplication dans la banque") {
+                withContext(Dispatchers.IO) {
+                    bankRepository.save(null, name, renamedTrack, points, state.stats)
+                }
+            }
+            val id = saved.getOrElse {
+                _writeFailure.value = WriteFailure.of(it)
+                return@launch
             }
             _currentBankedId.value = id
             _uiState.value = state.copy(track = renamedTrack)
@@ -343,7 +382,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
      * longues que [openCreatedRoute] : écrasement de l'entrée sous son id et son nom (nouvelle trace,
      * bivouacs replacés, statistiques recalculées sur la calibration active), puis ouverture de
      * l'entrée par le même chemin. Même précondition : rien d'ouvert (Idle). Un échec d'écriture
-     * ramène à la liste (journalisé, sans texte : aucun n'est prévu pour ce cas).
+     * ramène à la liste, puis affiche le message commun d'échec d'écriture (lot D2).
      */
     fun applyEditedRoute(request: EditedRouteRequest) {
         val write = request.write
@@ -358,7 +397,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.value = GpxImportUiState.Loading
         viewModelScope.launch {
             try {
-                val saved = runCatching {
+                val saved = runWriting(TAG, "Échec de l'écriture d'un parcours réédité") {
                     withContext(Dispatchers.IO) {
                         val bivouacs = write.bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
                         bankRepository.save(
@@ -370,10 +409,10 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                 }
-                if (saved.isFailure) {
-                    Log.e("GpxImportViewModel", "Échec de l'écriture d'un parcours réédité", saved.exceptionOrNull())
+                saved.exceptionOrNull()?.let {
                     _uiState.value = GpxImportUiState.Idle
                     refreshBankedTraces()
+                    _writeFailure.value = WriteFailure.of(it)
                     return@launch
                 }
                 refreshBankedTraces()

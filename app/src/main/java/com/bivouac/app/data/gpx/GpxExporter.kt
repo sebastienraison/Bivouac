@@ -3,6 +3,7 @@ package com.bivouac.app.data.gpx
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.bivouac.app.R
 import com.bivouac.app.data.model.RouteAnchor
 import com.bivouac.app.data.model.TrackPoint
 import java.io.File
@@ -29,6 +30,6 @@ object GpxExporter {
             setDataAndType(uri, "application/gpx+xml")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(viewIntent, "Ouvrir la trace")
+        return Intent.createChooser(viewIntent, context.getString(R.string.gpximport_export_chooser_title))
     }
 }
