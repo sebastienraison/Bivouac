@@ -41,8 +41,9 @@ class BankedTrackRepository(context: Context) {
         // (id fourni) ou un rename() retombent sur ce même fichier, jamais un nouveau à côté.
         PlanificationGpxStore.dir(appContext).mkdirs()
         val relativePath = PlanificationGpxStore.bankedRelativePath(entityId)
-        PlanificationGpxStore.resolve(appContext, relativePath)
-            .writeText(GpxWriter.write(track, name), Charsets.UTF_8)
+        // RIC-23 (lot D2) : écriture sûre (temporaire puis renommage), et la ligne Room n'est écrite
+        // qu'ensuite : un échec laisse l'ancien fichier entier et l'ancienne ligne.
+        SafeFileWriter.writeText(PlanificationGpxStore.resolve(appContext, relativePath), GpxWriter.write(track, name))
         val entity = BankedTrackEntity(
             id = entityId,
             name = name,
@@ -78,10 +79,11 @@ class BankedTrackRepository(context: Context) {
         val entity = dao.get(id) ?: return
         val file = PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
         val track = file.inputStream().use { GpxParser.parse(it) }
-        // Réécrit le fichier existant en place (même chemin) : le <name> embarqué doit rester
-        // synchronisé avec le nom affiché, comme avant RIC-97, mais ça ne touche plus la colonne.
-        // RIC-23 : la trace relue porte ses points d'appui, réécrits avec elle.
-        file.writeText(GpxWriter.write(track, name), Charsets.UTF_8)
+        // Réécrit le fichier existant (même chemin) : le <name> embarqué doit rester synchronisé avec
+        // le nom affiché, comme avant RIC-97, mais ça ne touche plus la colonne.
+        // RIC-23 : la trace relue porte ses points d'appui, réécrits avec elle. Lot D2 : écriture
+        // sûre, la ligne n'est mise à jour qu'après le renommage.
+        SafeFileWriter.writeText(file, GpxWriter.write(track, name))
         dao.save(entity.copy(name = name, savedAt = System.currentTimeMillis()))
     }
 
@@ -110,7 +112,10 @@ class BankedTrackRepository(context: Context) {
         // suppression du fichier échoue.
         val entity = dao.get(id) ?: return
         dao.delete(id)
-        PlanificationGpxStore.resolve(appContext, entity.gpxFilePath).delete()
+        val file = PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
+        file.delete()
+        // RIC-23 (lot D2) : un temporaire orphelin de cette entrée ne survit pas à elle.
+        SafeFileWriter.tempFor(file).delete()
     }
 
     /**

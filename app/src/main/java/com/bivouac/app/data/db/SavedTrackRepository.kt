@@ -16,12 +16,15 @@ class SavedTrackRepository(context: Context) {
     private val dao get() = BivouacDatabase.getInstance(appContext).savedTrackDao()
 
     suspend fun save(track: HikeTrack, bivouacPoints: List<BivouacPoint>, bankedId: String?) {
-        // Toujours le même nom de fichier (singleton) : ce writeText écrase l'ancien contenu au
+        // Toujours le même nom de fichier (singleton) : cette écriture remplace l'ancien contenu au
         // lieu d'en accumuler un par appel, comme le fait déjà le REPLACE au niveau de la ligne.
+        // RIC-23 (lot D2) : écriture sûre (temporaire puis renommage), la ligne après le renommage.
         PlanificationGpxStore.dir(appContext).mkdirs()
         val relativePath = PlanificationGpxStore.savedRelativePath()
-        PlanificationGpxStore.resolve(appContext, relativePath)
-            .writeText(GpxWriter.write(track, track.name ?: "Trace"), Charsets.UTF_8)
+        SafeFileWriter.writeText(
+            PlanificationGpxStore.resolve(appContext, relativePath),
+            GpxWriter.write(track, track.name ?: "Trace"),
+        )
         val entity = SavedTrackEntity(
             trackName = track.name,
             gpxFilePath = relativePath,
@@ -50,6 +53,10 @@ class SavedTrackRepository(context: Context) {
     suspend fun clear() {
         val entity = dao.get()
         dao.clear()
-        entity?.let { PlanificationGpxStore.resolve(appContext, it.gpxFilePath).delete() }
+        entity?.let {
+            val file = PlanificationGpxStore.resolve(appContext, it.gpxFilePath)
+            file.delete()
+            SafeFileWriter.tempFor(file).delete()
+        }
     }
 }
