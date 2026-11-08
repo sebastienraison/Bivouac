@@ -960,7 +960,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             // RIC-23 (lot D2) : un échec d'écriture affiche le message commun, l'ancien nom reste
             // affiché (rien n'est modifié en mémoire avant que l'écriture ait réussi).
-            runWriting(TAG, "Échec du renommage d'une sortie du Journal") {
+            runWriting(TAG, "Échec du renommage d'une sortie du Journal") { // i18n-ok : message de journal, jamais affiché
                 withContext(Dispatchers.IO) { repository.rename(entry.id, trimmed) }
             }.onFailure {
                 _writeFailure.value = WriteFailure.of(it)
@@ -1060,7 +1060,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
                 // la note échoue (jamais les photos, qui gardent leur traitement).
                 var detailsError: Throwable? = null
                 val photoFailures = withContext(NonCancellable + Dispatchers.IO) {
-                    detailsError = runWriting(TAG, "Échec de l'enregistrement des étiquettes et de la note") {
+                    detailsError = runWriting(TAG, "Échec de l'enregistrement des étiquettes et de la note") { // i18n-ok : message de journal, jamais affiché
                         (tags - previousTags).forEach { repository.addTag(entry.id, it) }
                         (previousTags - tags).forEach { repository.removeTag(entry.id, it) }
                         repository.updateNote(entry.id, note)

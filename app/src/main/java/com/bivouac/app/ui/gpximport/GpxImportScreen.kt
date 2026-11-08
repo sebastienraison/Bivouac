@@ -571,7 +571,7 @@ fun GpxImportScreen(
                     val dayName = String.format(Locale.getDefault(), segmentExportNameFormat, baseName, index + 1)
                     // RIC-23 (lot D2) : l'écriture du fichier se fait ici, dans le gestionnaire de
                     // toucher : un échec affiche le message commun, aucune autre app ne s'ouvre.
-                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX d'un jour") {
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX d'un jour") { // i18n-ok : message de journal, jamais affiché
                         GpxExporter.openIntent(context, segment.points, dayName)
                     }.fold(
                         onSuccess = { intent -> context.startActivity(intent) },
@@ -580,7 +580,7 @@ fun GpxImportScreen(
                 },
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
-                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") {
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") { // i18n-ok : message de journal, jamais affiché
                         GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors)
                     }.fold(
                         onSuccess = { intent -> context.startActivity(intent) },

@@ -257,7 +257,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
             // entrée différente serait pire. RIC-23 (lot D2) : le retour utilisateur est le message
             // commun d'échec d'écriture (writeFailure), en popup ; la liste garde l'ancien nom,
             // l'écriture étant sûre (ancien fichier et ancienne ligne intacts).
-            runWriting(TAG, "Échec du renommage d'une trace de la banque") {
+            runWriting(TAG, "Échec du renommage d'une trace de la banque") { // i18n-ok : message de journal, jamais affiché
                 withContext(Dispatchers.IO) { bankRepository.rename(id, name) }
             }.onFailure { _writeFailure.value = WriteFailure.of(it) }
             refreshBankedTraces()
@@ -299,7 +299,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         thenClose: Boolean,
     ) {
         val renamedTrack = state.track.copy(name = name)
-        val saved = runWriting(TAG, "Échec de l'enregistrement dans la banque") {
+        val saved = runWriting(TAG, "Échec de l'enregistrement dans la banque") { // i18n-ok : message de journal, jamais affiché
             withContext(Dispatchers.IO) {
                 bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
             }
@@ -326,7 +326,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         val points = _bivouacPoints.value
         val renamedTrack = state.track.copy(name = name)
         viewModelScope.launch {
-            val saved = runWriting(TAG, "Échec de la duplication dans la banque") {
+            val saved = runWriting(TAG, "Échec de la duplication dans la banque") { // i18n-ok : message de journal, jamais affiché
                 withContext(Dispatchers.IO) {
                     bankRepository.save(null, name, renamedTrack, points, state.stats)
                 }
@@ -397,7 +397,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.value = GpxImportUiState.Loading
         viewModelScope.launch {
             try {
-                val saved = runWriting(TAG, "Échec de l'écriture d'un parcours réédité") {
+                val saved = runWriting(TAG, "Échec de l'écriture d'un parcours réédité") { // i18n-ok : message de journal, jamais affiché
                     withContext(Dispatchers.IO) {
                         val bivouacs = write.bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
                         bankRepository.save(
@@ -785,7 +785,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         val bankedId = _currentBankedId.value
         // RIC-23 (lot D2) : tourne à chaque geste, aucun dialogue : un échec est journalisé et l'app
         // ne plante plus. La session précédente reste entière sur le disque (écriture sûre).
-        runWriting(TAG, "Échec de l'enregistrement automatique de la session de Planification") {
+        runWriting(TAG, "Échec de l'enregistrement automatique de la session de Planification") { // i18n-ok : message de journal, jamais affiché
             withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
         }
     }
