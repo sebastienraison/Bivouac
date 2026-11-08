@@ -2,6 +2,7 @@ package com.bivouac.app.route
 
 import android.content.Context
 import com.bivouac.app.data.db.BankedTrackRepository
+import com.bivouac.app.data.db.SavedTrackRepository
 import com.bivouac.app.data.model.HikeTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +26,26 @@ internal class BankedEditedEntrySource(context: Context) : EditedEntrySource {
         val (track, bivouacs) = repository.open(id) ?: return@withContext null
         val name = repository.name(id) ?: track.name ?: return@withContext null
         EditedEntry(id, name, track, bivouacs.map { it.trackPointIndex })
+    }
+}
+
+/**
+ * RIC-23 (lot D3) : l'entrée de départ est la trace de la SESSION de Planification, telle qu'elle est
+ * sur le disque (tracé, points d'appui, bivouacs, modifications non enregistrées comprises), et non
+ * le fichier de la banque. Null si la session n'est plus celle de l'entrée [id] (autre trace,
+ * session absente), ou si elle n'a pas de nom.
+ */
+internal fun sessionEditedEntry(id: String, session: SavedTrackRepository.RestoredSession?): EditedEntry? {
+    if (session == null || session.bankedId != id) return null
+    val name = session.track.name ?: return null
+    return EditedEntry(id, name, session.track, session.bivouacPoints.map { it.trackPointIndex })
+}
+
+internal class SessionEditedEntrySource(context: Context) : EditedEntrySource {
+    private val repository = SavedTrackRepository(context)
+
+    override suspend fun open(id: String): EditedEntry? = withContext(Dispatchers.IO) {
+        sessionEditedEntry(id, repository.loadLast())
     }
 }
 
@@ -78,8 +99,12 @@ fun bivouacRemovalNotice(relocation: BivouacRelocation): BivouacRemovalNotice? =
 fun needsQuitConfirmation(isEditing: Boolean, pointCount: Int, modified: Boolean): Boolean =
     if (isEditing) modified else pointCount > 0
 
-/** Ce que l'écran de création remet à la Planification en mode modification. */
-data class EditedRouteRequest(val bankedId: String, val write: EditedRouteWrite?)
+/**
+ * Ce que l'écran de création remet à la Planification en mode modification. [fromSession] (lot D3) :
+ * la modification est partie de la trace ouverte et non de la ligne de la banque : sans écriture,
+ * la session reste telle quelle et n'est pas relue depuis la banque.
+ */
+data class EditedRouteRequest(val bankedId: String, val write: EditedRouteWrite?, val fromSession: Boolean = false)
 
 /** L'écriture à faire ; absente ([EditedRouteRequest.write] nul) quand rien n'a changé. */
 data class EditedRouteWrite(val name: String, val track: HikeTrack, val bivouacTrackPointIndices: List<Int>)

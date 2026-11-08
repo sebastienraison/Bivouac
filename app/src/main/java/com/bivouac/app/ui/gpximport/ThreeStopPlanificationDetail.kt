@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditRoad
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
@@ -105,6 +106,9 @@ internal fun ThreeStopPlanificationDetail(
     segments: List<Segment>,
     dirty: Boolean,
     isBanked: Boolean,
+    // RIC-23 (lot D3) : la trace en mémoire porte des points d'appui (un parcours créé dans Bivouac).
+    hasRouteAnchors: Boolean,
+    onEditRouteClick: () -> Unit,
     onCloseClick: () -> Unit,
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
@@ -207,8 +211,10 @@ internal fun ThreeStopPlanificationDetail(
                         TrackActionsRow(
                             dirty = dirty,
                             isBanked = isBanked,
+                            hasRouteAnchors = hasRouteAnchors,
                             onSaveClick = onSaveClick,
                             onRenameClick = onRenameClick,
+                            onEditRouteClick = onEditRouteClick,
                             onDuplicateClick = onDuplicateClick,
                             onDeleteClick = onDeleteClick,
                             onExportClick = onExportTrack,
@@ -290,6 +296,23 @@ internal fun ThreeStopPlanificationDetail(
     }
 }
 
+/** RIC-23 (lot D3) : les entrées du menu ⋮ de la trace ouverte, dans l'ordre d'affichage. */
+internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, DUPLICATE, EXPORT, DELETE }
+
+/**
+ * « Modifier le parcours » entre Renommer et Dupliquer, seulement si la trace ouverte est une entrée
+ * de la banque ([isBanked]) ET porte des points d'appui ([hasRouteAnchors], lus sur la trace en
+ * mémoire : aucune lecture de fichier). Un GPX importé, même marqué, ne l'a pas tant qu'il n'est pas
+ * enregistré en banque. Sinon, le menu d'avant.
+ */
+internal fun openTraceMenuActions(isBanked: Boolean, hasRouteAnchors: Boolean): List<OpenTraceMenuAction> = buildList {
+    add(OpenTraceMenuAction.RENAME)
+    if (isBanked && hasRouteAnchors) add(OpenTraceMenuAction.EDIT_ROUTE)
+    add(OpenTraceMenuAction.DUPLICATE)
+    add(OpenTraceMenuAction.EXPORT)
+    add(OpenTraceMenuAction.DELETE)
+}
+
 // Trailing icons on the title row of an open trace. Order matters and is deliberate: save, then
 // the overflow menu (duplicate/delete), then close last: see CONCEPTION notes. The overflow menu
 // never holds save or close, both stay standalone; reused identically on each home screen list row
@@ -298,8 +321,10 @@ internal fun ThreeStopPlanificationDetail(
 private fun TrackActionsRow(
     dirty: Boolean,
     isBanked: Boolean,
+    hasRouteAnchors: Boolean,
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
+    onEditRouteClick: () -> Unit,
     onDuplicateClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onExportClick: () -> Unit,
@@ -324,30 +349,39 @@ private fun TrackActionsRow(
                 Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.journal_detail_menu_description))
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    enabled = isBanked,
-                    onClick = { menuExpanded = false; onRenameClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.planification_menu_duplicate)) },
-                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                    onClick = { menuExpanded = false; onDuplicateClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.planification_menu_export)) },
-                    leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
-                    onClick = { menuExpanded = false; onExportClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.common_delete_button)) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    },
-                    enabled = isBanked,
-                    onClick = { menuExpanded = false; onDeleteClick() },
-                )
+                for (action in openTraceMenuActions(isBanked, hasRouteAnchors)) {
+                    when (action) {
+                        OpenTraceMenuAction.RENAME -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            enabled = isBanked,
+                            onClick = { menuExpanded = false; onRenameClick() },
+                        )
+                        OpenTraceMenuAction.EDIT_ROUTE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.route_edit_menu_item)) },
+                            leadingIcon = { Icon(Icons.Default.EditRoad, contentDescription = null) },
+                            onClick = { menuExpanded = false; onEditRouteClick() },
+                        )
+                        OpenTraceMenuAction.DUPLICATE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_duplicate)) },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDuplicateClick() },
+                        )
+                        OpenTraceMenuAction.EXPORT -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_export)) },
+                            leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                            onClick = { menuExpanded = false; onExportClick() },
+                        )
+                        OpenTraceMenuAction.DELETE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_delete_button)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            enabled = isBanked,
+                            onClick = { menuExpanded = false; onDeleteClick() },
+                        )
+                    }
+                }
             }
         }
         IconButton(onClick = onCloseClick) {

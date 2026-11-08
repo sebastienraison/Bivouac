@@ -60,10 +60,20 @@ private const val STORAGE_USAGE_ROUTE = "reglages_espace_utilise"
 // Lot D : le même écran en mode modification, avec l'id de l'entrée de la banque en argument
 // optionnel (RouteCreationViewModel.ARG_BANKED_ID) ; sans argument, c'est la création.
 private const val ROUTE_CREATION_ROUTE = "planification_creation_parcours"
-private const val ROUTE_CREATION_PATTERN = "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}={${RouteCreationViewModel.ARG_BANKED_ID}}"
+private const val ROUTE_CREATION_PATTERN =
+    "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}={${RouteCreationViewModel.ARG_BANKED_ID}}" +
+        "&${RouteCreationViewModel.ARG_FROM_SESSION}={${RouteCreationViewModel.ARG_FROM_SESSION}}"
 
-/** La destination du mode modification d'une entrée de la banque ; [bankedId] est un UUID, rien à encoder de plus. */
-private fun routeEditDestination(bankedId: String) = "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}=${Uri.encode(bankedId)}"
+// Lot D3 : et l'argument booléen ARG_FROM_SESSION, vrai quand la modification part de la trace ouverte
+// (la session fait alors foi, pas l'entrée de la banque) ; faux par défaut.
+
+/**
+ * La destination du mode modification d'une entrée de la banque ; [bankedId] est un UUID, rien à
+ * encoder de plus. [fromSession] : lot D3, la modification part de la trace ouverte.
+ */
+private fun routeEditDestination(bankedId: String, fromSession: Boolean = false) =
+    "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}=${Uri.encode(bankedId)}" +
+        "&${RouteCreationViewModel.ARG_FROM_SESSION}=$fromSession"
 
 /**
  * RIC-168 : un lot d'URI GPX entrant, associé à un numéro de génération.
@@ -237,6 +247,9 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 onPendingDuplicateConsumed = { pendingDuplicate = null },
                 onCreateRouteClick = { navController.navigate(ROUTE_CREATION_ROUTE) { launchSingleTop = true } },
                 onEditRouteClick = { bankedId -> navController.navigate(routeEditDestination(bankedId)) { launchSingleTop = true } },
+                onEditOpenRouteClick = { bankedId ->
+                    navController.navigate(routeEditDestination(bankedId, fromSession = true)) { launchSingleTop = true }
+                },
                 pendingCreatedRoute = pendingCreatedRoute,
                 onPendingCreatedRouteConsumed = { pendingCreatedRoute = null },
                 pendingEditedRoute = pendingEditedRoute,
@@ -299,6 +312,10 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument(RouteCreationViewModel.ARG_FROM_SESSION) {
+                    type = NavType.BoolType
+                    defaultValue = false
                 },
             ),
         ) {

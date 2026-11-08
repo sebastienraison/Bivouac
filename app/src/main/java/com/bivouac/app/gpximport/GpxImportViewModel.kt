@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface GpxImportUiState {
@@ -387,9 +389,16 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     fun applyEditedRoute(request: EditedRouteRequest) {
         val write = request.write
         if (write == null) {
-            openFromBank(request.bankedId)
+            when {
+                !request.fromSession -> openFromBank(request.bankedId)
+                // Lot D3 : partie de la trace ouverte et rien n'a changé : la session reste telle
+                // quelle (bivouacs et état « non enregistré » compris), rien n'est relu depuis la
+                // banque. Seul un processus tué entre-temps l'a vidée : le disque la rend alors.
+                _uiState.value is GpxImportUiState.Idle -> restoreLastTrack()
+            }
             return
         }
+        val previousState = _uiState.value
         if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
             _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
             return
@@ -410,7 +419,13 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
                 saved.exceptionOrNull()?.let {
-                    _uiState.value = GpxImportUiState.Idle
+                    // Lot D3 : partie de la trace ouverte, l'échec la rend telle quelle (sa session,
+                    // intacte, est aussi sur le disque) au lieu de ramener à la liste.
+                    when {
+                        !request.fromSession -> _uiState.value = GpxImportUiState.Idle
+                        previousState is GpxImportUiState.Loaded -> _uiState.value = previousState
+                        else -> restoreLastTrack()
+                    }
                     refreshBankedTraces()
                     _writeFailure.value = WriteFailure.of(it)
                     return@launch
@@ -779,14 +794,37 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { persistCurrentStateNow() }
     }
 
-    private suspend fun persistCurrentStateNow() {
-        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+    // Lot D3 : écritures de la session sérialisées, et état lu une fois le verrou pris : l'écriture
+    // qui finit en dernier est toujours celle de l'état le plus récent (flushSession en dépend).
+    private val sessionWriteLock = Mutex()
+
+    private suspend fun persistCurrentStateNow(): Result<Unit> = sessionWriteLock.withLock {
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return@withLock Result.success(Unit)
         val points = _bivouacPoints.value
         val bankedId = _currentBankedId.value
         // RIC-23 (lot D2) : tourne à chaque geste, aucun dialogue : un échec est journalisé et l'app
         // ne plante plus. La session précédente reste entière sur le disque (écriture sûre).
         runWriting(TAG, "Échec de l'enregistrement automatique de la session de Planification") { // i18n-ok : message de journal, jamais affiché
             withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
+        }
+    }
+
+    /**
+     * RIC-23 (lot D3) : « Modifier le parcours » depuis la trace ouverte. Le mode modification relit la
+     * session sur le DISQUE (elle y survit à la mort du processus) : on l'y écrit donc entièrement
+     * d'abord, en attendant la fin de l'écriture ([persistCurrentStateNow] suspend jusqu'au renommage
+     * du fichier et à la ligne Room), puis seulement [onReady] ouvre l'écran avec l'id de l'entrée.
+     * Un échec d'écriture n'ouvre rien : message commun d'échec d'écriture. Sans effet si la trace
+     * ouverte n'est pas une entrée de la banque portant des points d'appui.
+     */
+    fun requestEditOpenRoute(onReady: (bankedId: String) -> Unit) {
+        val id = _currentBankedId.value ?: return
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+        if (track.anchors == null) return
+        viewModelScope.launch {
+            persistCurrentStateNow()
+                .onFailure { _writeFailure.value = WriteFailure.of(it) }
+                .onSuccess { if (_currentBankedId.value == id) onReady(id) }
         }
     }
 

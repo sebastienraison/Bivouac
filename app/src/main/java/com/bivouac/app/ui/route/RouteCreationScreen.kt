@@ -168,14 +168,14 @@ fun RouteCreationScreen(
             return
         }
         val write = EditedRouteWrite(plan.track.name.orEmpty(), plan.track, plan.relocation.trackPointIndices)
-        onRouteEdited(EditedRouteRequest(editedId ?: return, write))
+        onRouteEdited(EditedRouteRequest(editedId ?: return, write, viewModel.editsSession))
     }
 
     fun saveEdit() {
         when (val decision = viewModel.decideEditSave()) {
             EditSaveDecision.NotReady -> Unit
             // Rien n'a changé : rien n'est écrit, l'entrée s'ouvre.
-            EditSaveDecision.Unchanged -> onRouteEdited(EditedRouteRequest(editedId ?: return, null))
+            EditSaveDecision.Unchanged -> onRouteEdited(EditedRouteRequest(editedId ?: return, null, viewModel.editsSession))
             is EditSaveDecision.Confirm -> viewModel.setPendingEditPlan(decision.plan)
             is EditSaveDecision.Write -> writeEdit(decision.plan)
         }

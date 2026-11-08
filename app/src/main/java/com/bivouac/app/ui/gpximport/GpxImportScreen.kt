@@ -222,6 +222,9 @@ fun GpxImportScreen(
     onCreateRouteClick: () -> Unit = {},
     // RIC-23 (lot D) : « Modifier le parcours » du menu ⋮ d'une ligne de la banque, avec l'id de l'entrée.
     onEditRouteClick: (bankedId: String) -> Unit = {},
+    // RIC-23 (lot D3) : « Modifier le parcours » du menu ⋮ de la trace ouverte ; appelé une fois la
+    // session entièrement écrite sur le disque (GpxImportViewModel.requestEditOpenRoute).
+    onEditOpenRouteClick: (bankedId: String) -> Unit = {},
     pendingCreatedRoute: CreatedRouteRequest? = null,
     onPendingCreatedRouteConsumed: () -> Unit = {},
     // RIC-23 (lot D) : un parcours réédité, même patron : écrit puis ouvert par le ViewModel.
@@ -556,6 +559,8 @@ fun GpxImportScreen(
                 segments = segments,
                 dirty = dirty,
                 isBanked = currentBankedId != null,
+                hasRouteAnchors = loaded.track.anchors != null,
+                onEditRouteClick = { viewModel.requestEditOpenRoute(onEditOpenRouteClick) },
                 onCloseClick = viewModel::requestClose,
                 onSaveClick = viewModel::requestSave,
                 onRenameClick = viewModel::requestRename,

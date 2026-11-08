@@ -61,7 +61,17 @@ class RouteCreationViewModel internal constructor(
 ) : AndroidViewModel(application) {
 
     constructor(application: Application, savedStateHandle: SavedStateHandle) :
-        this(application, savedStateHandle, BRouterEngine(application), BankedEditedEntrySource(application))
+        this(
+            application,
+            savedStateHandle,
+            BRouterEngine(application),
+            // Lot D3 : partie de la trace ouverte, l'entrée est la session sur le disque, pas la banque.
+            if (savedStateHandle.get<Boolean>(ARG_FROM_SESSION) == true) {
+                SessionEditedEntrySource(application)
+            } else {
+                BankedEditedEntrySource(application)
+            },
+        )
 
     internal constructor(application: Application, savedStateHandle: SavedStateHandle, engine: RoutingEngine) :
         this(application, savedStateHandle, engine, BankedEditedEntrySource(application))
@@ -71,6 +81,12 @@ class RouteCreationViewModel internal constructor(
      * le porte, donc il survit à la mort du processus). Null à la création.
      */
     val editedBankedId: String? = savedStateHandle.get<String>(ARG_BANKED_ID)
+
+    /**
+     * Lot D3 : la modification est partie de la trace ouverte (argument de navigation, donc survivant
+     * à la mort du processus) : l'entrée de départ est la session, voir [SessionEditedEntrySource].
+     */
+    val editsSession: Boolean = editedBankedId != null && savedStateHandle.get<Boolean>(ARG_FROM_SESSION) == true
 
     /** L'entrée lue et le squelette du brouillon à l'ouverture, une fois chargés (mode modification). */
     private class EditBase(val entry: EditedEntry, val baseline: RouteSkeleton)
@@ -211,5 +227,8 @@ class RouteCreationViewModel internal constructor(
 
         /** Argument de navigation optionnel : l'id de l'entrée de la banque à rééditer. */
         const val ARG_BANKED_ID = "bankedId"
+
+        /** Argument de navigation optionnel (lot D3) : vrai quand la modification part de la trace ouverte. */
+        const val ARG_FROM_SESSION = "fromSession"
     }
 }
