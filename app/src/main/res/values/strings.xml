@@ -729,4 +729,10 @@
     <string name="route_edit_back_to_route">Back to the route</string>
     <string name="route_edit_quit_dialog_title">Discard the changes?</string>
     <string name="route_edit_quit_dialog_body">The saved route stays as it was.</string>
+
+    <!-- Navigation et commun -->
+    <string name="common_save_failed_title">Save failed</string>
+
+    <!-- Planification -->
+    <string name="gpximport_export_chooser_title">Open track</string>
 </resources>

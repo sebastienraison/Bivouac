@@ -767,4 +767,10 @@
     <string name="route_edit_back_to_route">Revenir au tracé</string>
     <string name="route_edit_quit_dialog_title">Abandonner les modifications ?</string>
     <string name="route_edit_quit_dialog_body">Le parcours enregistré reste tel qu\'il était.</string>
+
+    <!-- Navigation et commun -->
+    <string name="common_save_failed_title">Enregistrement impossible</string>
+
+    <!-- Planification -->
+    <string name="gpximport_export_chooser_title">Ouvrir la trace</string>
 </resources>
