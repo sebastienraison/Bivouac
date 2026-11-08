@@ -241,6 +241,13 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * RIC-23 (lot D) : l'entrée [id] est-elle un parcours qu'on peut rééditer (points d'appui valides
+     * dans son fichier) ? Lit tout le fichier, hors du fil principal : à n'appeler que pour la ligne
+     * dont on ouvre le menu.
+     */
+    suspend fun hasRouteAnchors(id: String): Boolean = bankRepository.hasRouteAnchors(id)
+
     fun dismissNameDialog() {
         _nameDialogRequest.value = null
     }

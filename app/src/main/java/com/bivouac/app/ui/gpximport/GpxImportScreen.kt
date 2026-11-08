@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditRoad
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.AlertDialog
@@ -60,6 +61,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +108,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * RIC-164 : les quatre visages de l'écran Planification, dont deux seulement portent une carte.
@@ -169,6 +172,20 @@ internal fun planificationScreenMode(
     else -> PlanificationScreenMode.BANK
 }
 
+/** RIC-23 (lot D) : les entrées du menu ⋮ d'une ligne de la banque, dans l'ordre d'affichage. */
+internal enum class BankRowMenuAction { RENAME, EDIT_ROUTE, DELETE }
+
+/**
+ * « Modifier le parcours » entre Renommer et Supprimer, seulement pour un parcours créé dans
+ * Bivouac ([hasRouteAnchors], lu dans le fichier). Une trace ordinaire garde son menu d'avant.
+ */
+internal fun bankRowMenuActions(hasRouteAnchors: Boolean): List<BankRowMenuAction> =
+    if (hasRouteAnchors) {
+        listOf(BankRowMenuAction.RENAME, BankRowMenuAction.EDIT_ROUTE, BankRowMenuAction.DELETE)
+    } else {
+        listOf(BankRowMenuAction.RENAME, BankRowMenuAction.DELETE)
+    }
+
 // RIC-193 : le dialogue de nom du Planning sert à la fois au premier nommage (FIRST_SAVE à
 // l'import, SAVE_THEN_CLOSE à la fermeture) et à la duplication (DUPLICATE), où rien n'existe
 // encore à renommer -- titre générique messages_name_dialog_title ("Nommer la trace") -- et au
@@ -202,6 +219,8 @@ fun GpxImportScreen(
     // le parcours terminé arrive ici dans pendingCreatedRoute, consommé une seule fois comme
     // pendingDuplicate.
     onCreateRouteClick: () -> Unit = {},
+    // RIC-23 (lot D) : « Modifier le parcours » du menu ⋮ d'une ligne de la banque, avec l'id de l'entrée.
+    onEditRouteClick: (bankedId: String) -> Unit = {},
     pendingCreatedRoute: CreatedRouteRequest? = null,
     onPendingCreatedRouteConsumed: () -> Unit = {},
     viewModel: GpxImportViewModel = viewModel(),
@@ -397,6 +416,8 @@ fun GpxImportScreen(
                         onOpenBankedClick = viewModel::openFromBank,
                         onRenameBankedClick = viewModel::requestRenameFromList,
                         onDeleteBankedClick = viewModel::requestDeleteFromList,
+                        hasRouteAnchors = viewModel::hasRouteAnchors,
+                        onEditRouteBankedClick = onEditRouteClick,
                         onSheetTopMeasured = { sheetTopPx = it },
                     )
                 },
@@ -708,6 +729,8 @@ private fun TrackSheetContent(
     onOpenBankedClick: (String) -> Unit,
     onRenameBankedClick: (id: String, name: String) -> Unit,
     onDeleteBankedClick: (id: String, name: String) -> Unit,
+    hasRouteAnchors: suspend (id: String) -> Boolean,
+    onEditRouteBankedClick: (id: String) -> Unit,
     onSheetTopMeasured: (Float) -> Unit,
 ) {
     Column(
@@ -736,6 +759,8 @@ private fun TrackSheetContent(
                         onClick = { onOpenBankedClick(entry.id) },
                         onRename = { onRenameBankedClick(entry.id, entry.name) },
                         onDelete = { onDeleteBankedClick(entry.id, entry.name) },
+                        hasRouteAnchors = hasRouteAnchors,
+                        onEditRoute = { onEditRouteBankedClick(entry.id) },
                     )
                 }
             }
@@ -767,8 +792,16 @@ private fun BankedTrackRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    hasRouteAnchors: suspend (id: String) -> Boolean,
+    onEditRoute: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    // RIC-23 (lot D) : « Modifier le parcours » n'existe que si le fichier porte ses points d'appui,
+    // ce que seule la lecture du fichier dit. Une lecture par ouverture de menu (jamais pour toute
+    // la liste), retenue tant que l'entrée ne change pas. Le menu ne s'affiche qu'une fois la
+    // réponse connue : il n'a ainsi jamais à grandir sous le doigt.
+    var routeAnchors by remember(entry.id, entry.savedAt) { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bivouacCount = entry.bivouacTrackPointIndices.split(",").count { it.isNotBlank() }
     Column(
@@ -817,7 +850,19 @@ private fun BankedTrackRow(
                 }
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = {
+                        if (routeAnchors != null) {
+                            menuExpanded = true
+                        } else {
+                            scope.launch {
+                                routeAnchors = hasRouteAnchors(entry.id)
+                                menuExpanded = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = stringResource(R.string.journal_detail_menu_description),
@@ -825,18 +870,27 @@ private fun BankedTrackRow(
                     )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = { menuExpanded = false; onRename() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.common_delete_button)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        },
-                        onClick = { menuExpanded = false; onDelete() },
-                    )
+                    for (action in bankRowMenuActions(hasRouteAnchors = routeAnchors == true)) {
+                        when (action) {
+                            BankRowMenuAction.RENAME -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = { menuExpanded = false; onRename() },
+                            )
+                            BankRowMenuAction.EDIT_ROUTE -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.route_edit_menu_item)) },
+                                leadingIcon = { Icon(Icons.Default.EditRoad, contentDescription = null) },
+                                onClick = { menuExpanded = false; onEditRoute() },
+                            )
+                            BankRowMenuAction.DELETE -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.common_delete_button)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                },
+                                onClick = { menuExpanded = false; onDelete() },
+                            )
+                        }
+                    }
                 }
             }
         }
