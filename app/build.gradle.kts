@@ -596,6 +596,14 @@ dependencies {
     // l'app ne cible plus.
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.test:core:1.6.1")
+    // RIC-23 (lot D) : un test Compose sous Robolectric (BankFloatingButtonsTest) lit la largeur des
+    // boutons flottants image par image. Mêmes artefacts que androidTest, déjà dans le cache ;
+    // ui-test-manifest (debugImplementation ci-dessous) déclare l'activité d'hébergement.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Épinglés comme en androidTest (RIC-116) : sans eux, ui-test-junit4 tire des versions absentes du cache.
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation(libs.ui.tooling)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     androidTestImplementation("junit:junit:4.13.2")
