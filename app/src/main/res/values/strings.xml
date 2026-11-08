@@ -710,4 +710,23 @@
     <string name="route_brouter_not_ready_title">BRouter is not ready</string>
     <string name="route_brouter_not_ready_body">BRouter must be opened once, with the data for the area downloaded.</string>
     <string name="route_brouter_error">Route calculation failed: %1$s</string>
+
+    <!-- Réédition de parcours (RIC-23) -->
+    <string name="route_edit_menu_item">Edit route</string>
+    <string name="route_edit_title">Edit route</string>
+    <plurals name="route_edit_bivouac_removed_title">
+        <item quantity="one">A bivouac will be removed</item>
+        <item quantity="other">%1$d bivouacs will be removed</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_removed_body">
+        <item quantity="one">The new route passes more than 200 m from bivouac no. %1$s: it will be removed.</item>
+        <item quantity="other">The new route passes more than 200 m from bivouacs no. %1$s: they will be removed.</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_kept">
+        <item quantity="one">The other bivouac is moved onto the route, as close as possible.</item>
+        <item quantity="other">The %1$d other bivouacs are moved onto the route, as close as possible.</item>
+    </plurals>
+    <string name="route_edit_back_to_route">Back to the route</string>
+    <string name="route_edit_quit_dialog_title">Discard the changes?</string>
+    <string name="route_edit_quit_dialog_body">The saved route stays as it was.</string>
 </resources>

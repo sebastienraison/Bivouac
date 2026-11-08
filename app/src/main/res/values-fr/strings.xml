@@ -745,4 +745,26 @@
     <string name="route_brouter_not_ready_title">BRouter n\'est pas prêt</string>
     <string name="route_brouter_not_ready_body">BRouter doit être ouvert une fois, avec les données de la zone téléchargées.</string>
     <string name="route_brouter_error">Calcul impossible : %1$s</string>
+
+    <!-- Réédition de parcours (RIC-23) -->
+    <string name="route_edit_menu_item">Modifier le parcours</string>
+    <string name="route_edit_title">Modifier le parcours</string>
+    <plurals name="route_edit_bivouac_removed_title">
+        <item quantity="one">Un bivouac sera retiré</item>
+        <item quantity="many">%1$d bivouacs seront retirés</item>
+        <item quantity="other">%1$d bivouacs seront retirés</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_removed_body">
+        <item quantity="one">Le nouveau tracé passe à plus de 200 m du bivouac n° %1$s : il sera retiré.</item>
+        <item quantity="many">Le nouveau tracé passe à plus de 200 m des bivouacs n° %1$s : ils seront retirés.</item>
+        <item quantity="other">Le nouveau tracé passe à plus de 200 m des bivouacs n° %1$s : ils seront retirés.</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_kept">
+        <item quantity="one">L\'autre bivouac est replacé sur le tracé, au plus près.</item>
+        <item quantity="many">Les %1$d autres bivouacs sont replacés sur le tracé, au plus près.</item>
+        <item quantity="other">Les %1$d autres bivouacs sont replacés sur le tracé, au plus près.</item>
+    </plurals>
+    <string name="route_edit_back_to_route">Revenir au tracé</string>
+    <string name="route_edit_quit_dialog_title">Abandonner les modifications ?</string>
+    <string name="route_edit_quit_dialog_body">Le parcours enregistré reste tel qu\'il était.</string>
 </resources>
