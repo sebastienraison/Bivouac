@@ -25,6 +25,7 @@ import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SettingsPreferences
+import com.bivouac.app.route.EditedRouteRequest
 import com.bivouac.app.ui.map.MapLayer
 import java.io.IOException
 import java.util.UUID
@@ -305,30 +306,81 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openFromBank(id: String) {
         _uiState.value = GpxImportUiState.Loading
+        viewModelScope.launch { openBankedEntry(id) }
+    }
+
+    // Corps d'openFromBank, extrait tel quel pour qu'applyEditedRoute l'attende dans sa propre
+    // coroutine (sous le verrou d'import) après l'écriture.
+    private suspend fun openBankedEntry(id: String) {
+        // RIC-127 : un GPX illisible en banque ne doit pas crasher l'app, voir openTrack
+        // (JournalViewModel) pour le même filet côté Journal. Distinct de "introuvable en
+        // banque" (opened == null sans exception, cas légitime -> Idle).
+        val result = runCatching { withContext(Dispatchers.IO) { bankRepository.open(id) } }
+        if (result.isFailure) {
+            Log.e("GpxImportViewModel", "Échec de l'ouverture d'une trace de la banque", result.exceptionOrNull())
+            // Reste sur la liste (Idle) plutôt que GpxImportUiState.Error : les autres
+            // traces de la banque restent valides, pas de raison de les faire disparaître.
+            _uiState.value = GpxImportUiState.Idle
+            _bankOpenError.value = string(R.string.journal_error_track_unreadable)
+            return
+        }
+        val opened = result.getOrNull()
+        if (opened == null) {
+            _uiState.value = GpxImportUiState.Idle
+            return
+        }
+        val (track, points) = opened
+        _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
+        _bivouacPoints.value = points
+        _currentBankedId.value = id
+        _dirty.value = false
+        persistCurrentState()
+    }
+
+    /**
+     * RIC-23 (lot D) : un parcours réédité à l'écran de création. Sans écriture (rien n'a changé),
+     * l'entrée s'ouvre comme au toucher sur sa ligne. Sinon, sous le même verrou d'opérations
+     * longues que [openCreatedRoute] : écrasement de l'entrée sous son id et son nom (nouvelle trace,
+     * bivouacs replacés, statistiques recalculées sur la calibration active), puis ouverture de
+     * l'entrée par le même chemin. Même précondition : rien d'ouvert (Idle). Un échec d'écriture
+     * ramène à la liste (journalisé, sans texte : aucun n'est prévu pour ce cas).
+     */
+    fun applyEditedRoute(request: EditedRouteRequest) {
+        val write = request.write
+        if (write == null) {
+            openFromBank(request.bankedId)
+            return
+        }
+        if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
+            _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
+            return
+        }
+        _uiState.value = GpxImportUiState.Loading
         viewModelScope.launch {
-            // RIC-127 : un GPX illisible en banque ne doit pas crasher l'app, voir openTrack
-            // (JournalViewModel) pour le même filet côté Journal. Distinct de "introuvable en
-            // banque" (opened == null sans exception, cas légitime -> Idle).
-            val result = runCatching { withContext(Dispatchers.IO) { bankRepository.open(id) } }
-            if (result.isFailure) {
-                Log.e("GpxImportViewModel", "Échec de l'ouverture d'une trace de la banque", result.exceptionOrNull())
-                // Reste sur la liste (Idle) plutôt que GpxImportUiState.Error : les autres
-                // traces de la banque restent valides, pas de raison de les faire disparaître.
-                _uiState.value = GpxImportUiState.Idle
-                _bankOpenError.value = string(R.string.journal_error_track_unreadable)
-                return@launch
+            try {
+                val saved = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val bivouacs = write.bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
+                        bankRepository.save(
+                            request.bankedId,
+                            write.name,
+                            write.track,
+                            bivouacs,
+                            computeTotalStats(write.track.points, bivouacs),
+                        )
+                    }
+                }
+                if (saved.isFailure) {
+                    Log.e("GpxImportViewModel", "Échec de l'écriture d'un parcours réédité", saved.exceptionOrNull())
+                    _uiState.value = GpxImportUiState.Idle
+                    refreshBankedTraces()
+                    return@launch
+                }
+                refreshBankedTraces()
+                openBankedEntry(request.bankedId)
+            } finally {
+                ExclusiveOperations.finish(ExclusiveOperation.PLANIFICATION_IMPORT)
             }
-            val opened = result.getOrNull()
-            if (opened == null) {
-                _uiState.value = GpxImportUiState.Idle
-                return@launch
-            }
-            val (track, points) = opened
-            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
-            _bivouacPoints.value = points
-            _currentBankedId.value = id
-            _dirty.value = false
-            persistCurrentState()
         }
     }
 

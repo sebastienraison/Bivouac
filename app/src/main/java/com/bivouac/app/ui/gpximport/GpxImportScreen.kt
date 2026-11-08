@@ -91,6 +91,7 @@ import com.bivouac.app.gpximport.GpxImportUiState
 import com.bivouac.app.gpximport.GpxImportViewModel
 import com.bivouac.app.gpximport.NameDialogPurpose
 import com.bivouac.app.route.CreatedRouteRequest
+import com.bivouac.app.route.EditedRouteRequest
 import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.ui.components.FullScreenEmptyState
 import com.bivouac.app.ui.components.TrackNameDialog
@@ -223,6 +224,9 @@ fun GpxImportScreen(
     onEditRouteClick: (bankedId: String) -> Unit = {},
     pendingCreatedRoute: CreatedRouteRequest? = null,
     onPendingCreatedRouteConsumed: () -> Unit = {},
+    // RIC-23 (lot D) : un parcours réédité, même patron : écrit puis ouvert par le ViewModel.
+    pendingEditedRoute: EditedRouteRequest? = null,
+    onPendingEditedRouteConsumed: () -> Unit = {},
     viewModel: GpxImportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -302,6 +306,15 @@ fun GpxImportScreen(
         onPendingCreatedRouteConsumed()
     }
 
+    // RIC-23 (lot D) : même patron. L'entrée s'ouvre par le chemin d'un toucher sur sa ligne
+    // (openFromBank), après l'écriture éventuelle, faite sous le verrou d'opérations longues.
+    LaunchedEffect(pendingEditedRoute) {
+        val request = pendingEditedRoute ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.applyEditedRoute(request)
+        onPendingEditedRouteConsumed()
+    }
+
     // A rotation destroys and recreates the Activity, so onCreate re-evaluates the incoming
     // intent's URI and this effect fires again with the same (non-null) value: only guarding on
     // Idle stops that replay from re-importing (and wiping bivouac points) on every rotation. An
@@ -312,7 +325,7 @@ fun GpxImportScreen(
     // Journal à dupliquer est un choix explicite, il ne doit pas se faire écraser par la trace de
     // la session précédente que l'effet ci-dessus restaurerait en parallèle.
     LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
-        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && pendingCreatedRoute == null && !hasPendingExternalChoice) {
+        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && pendingCreatedRoute == null && pendingEditedRoute == null && !hasPendingExternalChoice) {
             if (incomingGpxUri != null) {
                 viewModel.importGpx(context.contentResolver, incomingGpxUri)
             } else {

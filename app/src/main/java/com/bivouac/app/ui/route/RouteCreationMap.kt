@@ -89,6 +89,7 @@ internal class RouteMapCallbacks(
 @Composable
 internal fun RouteCreationMap(
     draft: RouteDraft,
+    bivouacs: List<TrackPoint>,
     highlightedLeg: Int?,
     selectedLayer: MapLayer,
     recenterSignal: Int,
@@ -185,7 +186,7 @@ internal fun RouteCreationMap(
                     view.setTileSource(selectedLayer.tileSource)
                     lastLayer.value = selectedLayer
                 }
-                renderRoute(view, draft, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value)
+                renderRoute(view, draft, bivouacs, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value)
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
@@ -259,6 +260,7 @@ private fun legGeometry(draft: RouteDraft, legIndex: Int): List<RoutePoint> {
 private fun renderRoute(
     mapView: MapView,
     draft: RouteDraft,
+    bivouacs: List<TrackPoint>,
     highlightedLeg: Int?,
     copyrightOverlay: WrappingCopyrightOverlay,
     eventsOverlay: MapEventsOverlay,
@@ -300,6 +302,12 @@ private fun renderRoute(
                 mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line, 4f, dashed = false))
             }
         }
+    }
+
+    // Mode modification : les bivouacs de l'entrée, à leur position d'origine, sous les autres
+    // marqueurs. Comme eux, transparents aux touchers : ils ne se modifient pas ici.
+    for (bivouac in bivouacs) {
+        mapView.overlays.add(marker(mapView, bivouac, R.drawable.ic_marker_bivouac, touchTransparent = true))
     }
 
     // Marqueurs : départ, arrivée dès le 2e point, départ-arrivée d'une boucle fermée, et des

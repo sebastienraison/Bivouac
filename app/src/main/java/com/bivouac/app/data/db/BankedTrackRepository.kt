@@ -70,6 +70,9 @@ class BankedTrackRepository(context: Context) {
         return track to bivouacPoints
     }
 
+    /** RIC-23 (lot D) : le nom actuel de l'entrée [id], null si elle n'existe plus. */
+    suspend fun name(id: String): String? = dao.get(id)?.name
+
     /** Renames an entry in place, keeping its track/bivouac content and id unchanged. */
     suspend fun rename(id: String, name: String) {
         val entity = dao.get(id) ?: return

@@ -1,6 +1,8 @@
 package com.bivouac.app.ui.route
 
+import android.icu.text.ListFormatter
 import android.view.Gravity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -17,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -27,10 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.route.BivouacRemovalNotice
 import com.bivouac.app.route.LegMode
 import com.bivouac.app.ui.components.ChoiceOptionCard
+import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
+import java.util.Locale
 
 /**
  * RIC-23 : pose la fenêtre en bas de l'écran, sous le tracé, comme sur la maquette : le tronçon
@@ -159,13 +165,21 @@ internal fun PointMenuDialog(
     )
 }
 
-/** « Abandonner le parcours ? » : la croix ou le retour système, avec au moins un point posé. */
+/**
+ * « Abandonner le parcours ? » : la croix ou le retour système, avec au moins un point posé. En mode
+ * modification, « Abandonner les modifications ? » ([titleRes], [bodyRes]) après une modification réelle.
+ */
 @Composable
-internal fun QuitDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun QuitDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    @StringRes titleRes: Int = R.string.route_quit_dialog_title,
+    @StringRes bodyRes: Int = R.string.route_quit_dialog_body,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.route_quit_dialog_title)) },
-        text = { Text(stringResource(R.string.route_quit_dialog_body)) },
+        title = { Text(stringResource(titleRes)) },
+        text = { Text(stringResource(bodyRes)) },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(stringResource(R.string.route_quit_dialog_confirm)) }
         },
@@ -174,6 +188,39 @@ internal fun QuitDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         },
     )
 }
+
+/**
+ * Mode modification (maquette, écran 3) : au moins un bivouac est à plus de 200 m du nouveau tracé.
+ * Titre et corps au pluriel du nombre de bivouacs retirés, rangs formatés par la liste de la langue
+ * courante ; la phrase des bivouacs gardés suit quand il en reste.
+ */
+@Composable
+internal fun BivouacRemovedDialog(notice: BivouacRemovalNotice, onWrite: () -> Unit, onBack: () -> Unit) {
+    val removed = notice.removedRanks.size
+    val ranks = formatBivouacRanks(notice.removedRanks, appLocale())
+    val body = buildString {
+        append(pluralStringResource(R.plurals.route_edit_bivouac_removed_body, removed, ranks))
+        if (notice.keptCount > 0) {
+            append(' ')
+            append(pluralStringResource(R.plurals.route_edit_bivouac_kept, notice.keptCount, notice.keptCount))
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onBack,
+        title = { Text(pluralStringResource(R.plurals.route_edit_bivouac_removed_title, removed, removed)) },
+        text = { Text(body) },
+        confirmButton = {
+            TextButton(onClick = onWrite) { Text(stringResource(R.string.common_save_button)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onBack) { Text(stringResource(R.string.route_edit_back_to_route)) }
+        },
+    )
+}
+
+/** Les rangs « 2 », « 3 » en une liste : « 2 et 3 », « 2, 3 et 4 » (l'anglais : « 2, 3, and 4 »). */
+internal fun formatBivouacRanks(ranks: List<Int>, locale: Locale): String =
+    ListFormatter.getInstance(locale).format(ranks.map { it.toString() })
 
 /**
  * Message d'une opération longue en cours, refusé à l'enregistrement : même composant que

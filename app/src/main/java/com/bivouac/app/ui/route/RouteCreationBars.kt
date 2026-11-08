@@ -1,5 +1,6 @@
 package com.bivouac.app.ui.route
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ internal val RouteTopBarClearance = 72.dp
  */
 @Composable
 internal fun RouteTopBar(
+    @StringRes title: Int,
     stats: TrackStats?,
     pointCount: Int,
     isLoop: Boolean,
@@ -63,7 +65,7 @@ internal fun RouteTopBar(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.route_create_title),
+                    stringResource(title),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -131,14 +133,17 @@ internal fun modeIcon(mode: RouteEditMode): ImageVector? = when (mode) {
     is RouteEditMode.Move -> Icons.Default.OpenWith
 }
 
-/** Bouton flottant « Parcours terminé » ; inactif (grisé, sans effet) selon [enabled]. */
+/**
+ * Bouton flottant « Parcours terminé » (création) ou « Enregistrer » (modification), selon [label] ;
+ * inactif (grisé, sans effet) selon [enabled].
+ */
 @Composable
-internal fun RouteFinishButton(enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun RouteFinishButton(@StringRes label: Int, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val container = MaterialTheme.colorScheme.primaryContainer
     ExtendedFloatingActionButton(
         onClick = { if (enabled) onClick() },
         icon = { Icon(Icons.Default.Check, contentDescription = null) },
-        text = { Text(stringResource(R.string.route_create_finish_button)) },
+        text = { Text(stringResource(label)) },
         containerColor = if (enabled) container else container.copy(alpha = 0.38f),
         contentColor = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.38f),
         modifier = modifier.then(if (enabled) Modifier else Modifier.semantics { disabled() }),

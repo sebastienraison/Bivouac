@@ -40,6 +40,12 @@ import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.route.BRouterEngine
 import com.bivouac.app.route.CreatedRouteRequest
+import com.bivouac.app.route.EditSaveDecision
+import com.bivouac.app.route.EditSavePlan
+import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.EditedRouteWrite
+import com.bivouac.app.route.bivouacRemovalNotice
+import com.bivouac.app.route.needsQuitConfirmation
 import com.bivouac.app.route.RouteCreationViewModel
 import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.map.MapControls
@@ -53,11 +59,17 @@ import com.bivouac.app.ui.map.MapLayer
  * - [onRouteDone] : « Enregistrer » au dialogue de nommage ; l'appelant remet la trace à la
  *   Planification et ferme l'écran. Si une opération longue tient le verrou à ce moment, l'écran
  *   reste ouvert, brouillon intact, avec le message du verrou.
+ *
+ * Lot D, mode modification (le ViewModel porte l'id de l'entrée de la banque) : second mode du même
+ * écran. Aucun dialogue de nommage (le nom ne change pas), « Enregistrer » à la place de
+ * « Parcours terminé », et [onRouteEdited] remplace [onRouteDone] : l'appelant remet la demande à la
+ * Planification, qui écrit sous le verrou puis ouvre l'entrée.
  */
 @Composable
 fun RouteCreationScreen(
     onClose: () -> Unit,
     onRouteDone: (CreatedRouteRequest) -> Unit,
+    onRouteEdited: (EditedRouteRequest) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: RouteCreationViewModel = viewModel(),
 ) {
@@ -65,6 +77,10 @@ fun RouteCreationScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val availability by viewModel.availability.collectAsStateWithLifecycle()
     val draft = state.draft
+    val editedId = viewModel.editedBankedId
+    val isEditing = editedId != null
+    val pendingEditPlan by viewModel.pendingEditPlan.collectAsStateWithLifecycle()
+    val editUnavailable by viewModel.editUnavailable.collectAsStateWithLifecycle()
 
     // --- Carte : couche et position d'ouverture (Q48) ---
     val settings = remember { RouteMapSettings(context) }
@@ -89,6 +105,21 @@ fun RouteCreationScreen(
     val shownStatsHolder = remember { arrayOfNulls<TrackStats>(1) }
     shownStatsHolder[0] = nextShownStats(shownStatsHolder[0], state.totalStats, draft)
     val shownStats = shownStatsHolder[0]
+
+    // Mode modification : l'entrée n'a plus de points d'appui valides. Aucun texte n'est prévu pour
+    // ce cas : l'écran se ferme, rien n'est modifié.
+    LaunchedEffect(editUnavailable) { if (editUnavailable) onClose() }
+
+    // Mode modification : le parcours entre dans le cadre une seule fois (le drapeau survit à la
+    // rotation et à la mort du processus : la position de la carte, ensuite, est celle de l'utilisateur).
+    var editFitted by rememberSaveable { mutableStateOf(false) }
+    val editLoaded = state.edit != null
+    LaunchedEffect(editLoaded) {
+        if (editLoaded && !editFitted) {
+            editFitted = true
+            recenterSignal++
+        }
+    }
 
     // Un dialogue par tronçon et par échec (RouteFailureQueue).
     LaunchedEffect(draft) { failureQueue = failureQueue.update(draft) }
@@ -127,13 +158,37 @@ fun RouteCreationScreen(
     }
 
     fun requestQuit() {
-        if (draft.points.isEmpty()) onClose() else showQuitDialog = true
+        if (needsQuitConfirmation(isEditing, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
+    }
+
+    // Mode modification : une opération longue tient le verrou, on reste ici, brouillon intact.
+    fun writeEdit(plan: EditSavePlan) {
+        if (ExclusiveOperations.current.value != null) {
+            operationRefusal = exclusiveOperationRefusalMessage(context)
+            return
+        }
+        val write = EditedRouteWrite(plan.track.name.orEmpty(), plan.track, plan.relocation.trackPointIndices)
+        onRouteEdited(EditedRouteRequest(editedId ?: return, write))
+    }
+
+    fun saveEdit() {
+        when (val decision = viewModel.decideEditSave()) {
+            EditSaveDecision.NotReady -> Unit
+            // Rien n'a changé : rien n'est écrit, l'entrée s'ouvre.
+            EditSaveDecision.Unchanged -> onRouteEdited(EditedRouteRequest(editedId ?: return, null))
+            is EditSaveDecision.Confirm -> viewModel.setPendingEditPlan(decision.plan)
+            is EditSaveDecision.Write -> writeEdit(decision.plan)
+        }
     }
 
     fun finish() {
         // Un tronçon en échec : le bouton rouvre le dialogue de cette erreur au lieu du nommage.
         val failure = FailureQueue.firstFailure(draft)
-        if (failure != null) reopenedFailure = failure else showNameDialog = true
+        when {
+            failure != null -> reopenedFailure = failure
+            isEditing -> saveEdit()
+            else -> showNameDialog = true
+        }
     }
 
     fun save(name: String) {
@@ -165,7 +220,8 @@ fun RouteCreationScreen(
                 }
                 RouteEditMode.None -> when (action) {
                     ShortPressAction.ADD_POINT -> viewModel.addPoint(location)
-                    ShortPressAction.CLOSE_LOOP -> if (viewModel.closeLoop()) nameAfterLoopClose = true
+                    // Mode modification : le nom ne change pas, aucun dialogue de nommage.
+                    ShortPressAction.CLOSE_LOOP -> if (viewModel.closeLoop() && !isEditing) nameAfterLoopClose = true
                     ShortPressAction.NOTHING -> Unit
                 }
             }
@@ -193,6 +249,7 @@ fun RouteCreationScreen(
         if (loaded != null) {
             RouteCreationMap(
                 draft = draft,
+                bivouacs = state.edit?.bivouacs.orEmpty(),
                 highlightedLeg = highlightedLeg,
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
@@ -203,6 +260,7 @@ fun RouteCreationScreen(
         }
 
         RouteTopBar(
+            title = if (isEditing) R.string.route_edit_title else R.string.route_create_title,
             stats = shownStats,
             pointCount = draft.points.size,
             isLoop = draft.isLoop,
@@ -244,6 +302,7 @@ fun RouteCreationScreen(
             if (draft.points.size >= 2) {
                 Spacer(Modifier.height(12.dp))
                 RouteFinishButton(
+                    label = if (isEditing) R.string.common_save_button else R.string.route_create_finish_button,
                     enabled = !draft.isComputing && mode == RouteEditMode.None,
                     onClick = ::finish,
                 )
@@ -296,8 +355,32 @@ fun RouteCreationScreen(
     }
 
     if (showQuitDialog) {
-        QuitDialog(onConfirm = { showQuitDialog = false; onClose() }, onDismiss = { showQuitDialog = false })
+        QuitDialog(
+            onConfirm = { showQuitDialog = false; onClose() },
+            onDismiss = { showQuitDialog = false },
+            titleRes = if (isEditing) R.string.route_edit_quit_dialog_title else R.string.route_quit_dialog_title,
+            bodyRes = if (isEditing) R.string.route_edit_quit_dialog_body else R.string.route_quit_dialog_body,
+        )
         return
+    }
+
+    // Mode modification : des bivouacs seraient retirés. « Revenir au tracé » ferme, rien n'est écrit.
+    pendingEditPlan?.let { plan ->
+        val notice = bivouacRemovalNotice(plan.relocation)
+        if (notice == null) {
+            // Ne se produit pas (un plan en attente retire toujours un bivouac) : rien à demander.
+            viewModel.setPendingEditPlan(null)
+        } else {
+            BivouacRemovedDialog(
+                notice = notice,
+                onWrite = {
+                    viewModel.setPendingEditPlan(null)
+                    writeEdit(plan)
+                },
+                onBack = { viewModel.setPendingEditPlan(null) },
+            )
+            return
+        }
     }
 
     when (val m = menu) {

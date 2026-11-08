@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.prefs.SettingsPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +29,16 @@ data class RouteCreationState(
     val draft: RouteDraft,
     val canUndo: Boolean,
     val totalStats: TrackStats?,
+    /** Mode modification seulement, et une fois l'entrée lue ; null à la création. */
+    val edit: RouteEditState? = null,
 )
+
+/**
+ * RIC-23 (lot D) : ce que le mode modification ajoute à l'état. [bivouacs] : les positions
+ * d'origine des bivouacs de l'entrée (jamais celles d'après replacement). [modified] : modification
+ * réelle, voir [isRealChange].
+ */
+data class RouteEditState(val bivouacs: List<TrackPoint>, val modified: Boolean)
 
 /**
  * RIC-23 : porte le brouillon de l'écran de création de parcours (lot B), sans écran.
@@ -46,10 +57,35 @@ class RouteCreationViewModel internal constructor(
     application: Application,
     savedStateHandle: SavedStateHandle,
     private val engine: RoutingEngine,
+    private val entries: EditedEntrySource,
 ) : AndroidViewModel(application) {
 
     constructor(application: Application, savedStateHandle: SavedStateHandle) :
-        this(application, savedStateHandle, BRouterEngine(application))
+        this(application, savedStateHandle, BRouterEngine(application), BankedEditedEntrySource(application))
+
+    internal constructor(application: Application, savedStateHandle: SavedStateHandle, engine: RoutingEngine) :
+        this(application, savedStateHandle, engine, BankedEditedEntrySource(application))
+
+    /**
+     * Mode modification : l'id de l'entrée de la banque, argument de navigation (le SavedStateHandle
+     * le porte, donc il survit à la mort du processus). Null à la création.
+     */
+    val editedBankedId: String? = savedStateHandle.get<String>(ARG_BANKED_ID)
+
+    /** L'entrée lue et le squelette du brouillon à l'ouverture, une fois chargés (mode modification). */
+    private class EditBase(val entry: EditedEntry, val baseline: RouteSkeleton)
+
+    private val editBase = MutableStateFlow<EditBase?>(null)
+
+    private val _editUnavailable = MutableStateFlow(false)
+
+    /** Mode modification : l'entrée n'a plus de points d'appui valides (ou n'existe plus) : l'écran se ferme. */
+    val editUnavailable: StateFlow<Boolean> = _editUnavailable.asStateFlow()
+
+    private val _pendingEditPlan = MutableStateFlow<EditSavePlan?>(null)
+
+    /** Le plan en attente du dialogue des bivouacs retirés ; null hors dialogue. */
+    val pendingEditPlan: StateFlow<EditSavePlan?> = _pendingEditPlan.asStateFlow()
 
     // Liée avant toute restauration : les tronçons restaurés partent en calcul aussitôt.
     private val _availability = MutableStateFlow(engine.bind())
@@ -61,18 +97,65 @@ class RouteCreationViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
 
     val state: StateFlow<RouteCreationState> = combine(
-        controller.draft, controller.canUndo, activeCalibration,
-    ) { draft, canUndo, calibration ->
-        RouteCreationState(draft, canUndo, draft.totalStats(calibration))
+        controller.draft, controller.canUndo, activeCalibration, editBase,
+    ) { draft, canUndo, calibration, base ->
+        val edit = base?.let { b ->
+            RouteEditState(
+                bivouacs = b.entry.bivouacIndices.mapNotNull { b.entry.track.points.getOrNull(it) },
+                modified = isRealChange(draft, b.baseline),
+            )
+        }
+        RouteCreationState(draft, canUndo, draft.totalStats(calibration), edit)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
 
+    // Mode modification : vrai dès que le brouillon vient de l'entrée (chargé, ou restauré après la
+    // mort du processus). Écrit dans le handle avec le squelette, jamais avant lui.
+    private var editDraftReady = false
+
     init {
-        savedStateHandle.get<ByteArray>(KEY_SKELETON)?.let(RouteSkeleton::decode)?.let(controller::restore)
+        // Ordre en mode modification : 1. la restauration (le squelette tenu à jour dans le handle
+        // prend le pas sur le fichier : c'est le travail de l'utilisateur) ; 2. seulement sans elle,
+        // le chargement de l'entrée dans le brouillon. Dans les deux cas l'entrée est relue ensuite,
+        // pour ses bivouacs et pour la comparaison « modification réelle ». Le squelette n'est une
+        // restauration en mode modification que si le brouillon avait déjà été chargé : sinon c'est
+        // celui, vide, de l'instant d'avant le chargement.
+        val skeleton = savedStateHandle.get<ByteArray>(KEY_SKELETON)?.let(RouteSkeleton::decode)
+        val restored = skeleton != null && (editedBankedId == null || savedStateHandle.get<Boolean>(KEY_EDIT_LOADED) == true)
+        if (restored && skeleton != null) {
+            controller.restore(skeleton)
+            editDraftReady = editedBankedId != null
+        }
         viewModelScope.launch {
             controller.draft.map { it.skeleton() }.distinctUntilChanged().collect {
                 savedStateHandle[KEY_SKELETON] = it.encode()
+                if (editDraftReady) savedStateHandle[KEY_EDIT_LOADED] = true
             }
         }
+        editedBankedId?.let { id -> viewModelScope.launch { openEntry(id, alreadyRestored = restored) } }
+    }
+
+    private suspend fun openEntry(id: String, alreadyRestored: Boolean) {
+        val entry = try {
+            entries.open(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val fromFile = entry?.let { RouteDraft.fromHikeTrack(it.track) }
+        if (entry == null || fromFile == null) {
+            _editUnavailable.value = true
+            return
+        }
+        if (!alreadyRestored) {
+            if (!controller.load(fromFile)) {
+                _editUnavailable.value = true
+                return
+            }
+            editDraftReady = true
+        }
+        // Après le brouillon : jamais un état « entrée lue » devant un brouillon encore vide.
+        editBase.value = EditBase(entry, fromFile.skeleton())
     }
 
     fun refreshEngine() {
@@ -101,6 +184,20 @@ class RouteCreationViewModel internal constructor(
     /** En-tête de la fenêtre d'un point : son altitude. */
     fun pointElevation(index: Int): Double? = controller.draft.value.pointElevation(index)
 
+    /**
+     * Mode modification : la suite d'un appui sur « Enregistrer », voir [decideEditSave]. Rien n'est
+     * écrit ici : l'écriture est faite par la Planification, sous le verrou d'opérations longues.
+     */
+    fun decideEditSave(): EditSaveDecision {
+        val base = editBase.value
+        return decideEditSave(controller.draft.value, base?.entry, base?.baseline)
+    }
+
+    /** Pose (dialogue des bivouacs retirés) ou retire (null) le plan en attente. */
+    fun setPendingEditPlan(plan: EditSavePlan?) {
+        _pendingEditPlan.value = plan
+    }
+
     /** La trace à remettre à GpxImportViewModel.openCreatedRoute ; null si l'assemblage est refusé. */
     fun toHikeTrack(name: String): HikeTrack? = controller.draft.value.toHikeTrack(name)
 
@@ -108,7 +205,11 @@ class RouteCreationViewModel internal constructor(
         engine.unbind()
     }
 
-    private companion object {
-        const val KEY_SKELETON = "route_draft_skeleton"
+    companion object {
+        private const val KEY_SKELETON = "route_draft_skeleton"
+        private const val KEY_EDIT_LOADED = "route_edit_loaded"
+
+        /** Argument de navigation optionnel : l'id de l'entrée de la banque à rééditer. */
+        const val ARG_BANKED_ID = "bankedId"
     }
 }
