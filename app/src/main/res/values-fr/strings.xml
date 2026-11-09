@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v29.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v30.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v29.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v30.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -810,4 +810,8 @@
     </plurals>
     <string name="revec_result_none">Toute la trace suit des sentiers connus</string>
     <string name="revec_failed_body">Le calcul par les sentiers n\'a pas abouti. La trace reste telle quelle.</string>
+
+    <!-- Création de parcours, mode résultat (RIC-23, lot I : deux niveaux) -->
+    <string name="revec_level_close">Au plus près de la trace</string>
+    <string name="revec_level_trails">Par les sentiers</string>
 </resources>
