@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v27.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v28.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v27.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v28.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -261,7 +261,7 @@
     <string name="settings_manual_penalty_field_label">Pénalité D+</string>
     <string name="settings_nonfree_section_title">Fonctionnalités non libres</string>
     <string name="settings_nonfree_toggle_label">Désactiver les fonctions non libres</string>
-    <string name="settings_nonfree_toggle_description">Coupe le fond satellite Esri et le lien météo Meteoblue</string>
+    <string name="settings_nonfree_toggle_description">Coupe le fond satellite Esri, le lien météo Meteoblue et l\'altitude estimée Copernicus</string>
 
     <!-- Stockage et espace utilisé -->
     <string name="photo_purge_progress_title">Purge des photos en cours</string>
@@ -775,11 +775,23 @@
     <string name="gpximport_export_chooser_title">Ouvrir la trace</string>
 
     <!-- Création de parcours (RIC-23, lot F1) -->
-    <string name="route_segment_elevation_model">Altitude estimée par un modèle de terrain</string>
     <string name="route_segment_elevation_missing">Sans altitude : le dénivelé de ce tronçon est incertain</string>
     <plurals name="route_create_elevation_partial">
         <item quantity="one">D+ partiel : %1$d tronçon sans altitude</item>
         <item quantity="many">D+ partiel : %1$d tronçons sans altitude</item>
         <item quantity="other">D+ partiel : %1$d tronçons sans altitude</item>
     </plurals>
+
+    <!-- Planification (RIC-23, lot F2 : altitude estimée) -->
+    <string name="planif_elevation_estimate_dialog_title">Trace sans altitude</string>
+    <string name="planif_elevation_estimate_dialog_body">Cette trace n\'a pas d\'altitude. Bivouac peut l\'estimer avec un modèle de terrain (Copernicus GLO-30) en téléchargeant environ 3 Mo.</string>
+    <string name="planif_elevation_estimate_confirm">Estimer</string>
+    <string name="planif_elevation_estimate_decline">Garder sans altitude</string>
+    <string name="planif_menu_estimate_elevation">Estimer l\'altitude</string>
+    <string name="planif_elevation_estimate_failed">Altitude indisponible pour l\'instant : vérifie la connexion et réessaie depuis le menu.</string>
+
+    <!-- Réglages -->
+    <string name="settings_credits_elevation_label">Altitude</string>
+    <string name="settings_credits_copernicus_name">Copernicus DEM GLO-30</string>
+    <string name="settings_credits_copernicus_notice">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
 </resources>

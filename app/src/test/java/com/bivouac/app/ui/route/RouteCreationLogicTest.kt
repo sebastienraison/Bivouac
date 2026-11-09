@@ -53,8 +53,8 @@ class RouteCreationLogicTest {
     }
 
     @Test
-    fun theStraightLegMentionIsAbsentOnAUniformSlope() {
-        assertEquals(R.string.route_segment_elevation_model, straightLegElevationText(StraightLegElevation.MODEL))
+    fun theStraightLegMentionOnlyMarksAbsence() {
+        assertNull(straightLegElevationText(StraightLegElevation.MODEL))
         assertEquals(R.string.route_segment_elevation_missing, straightLegElevationText(StraightLegElevation.MISSING))
         assertNull(straightLegElevationText(StraightLegElevation.UNIFORM_SLOPE))
         assertNull(straightLegElevationText(null))

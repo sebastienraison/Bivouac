@@ -1384,6 +1384,9 @@ private val MAP_LAYER_CREDITS = listOf(
     CreditLink(R.string.settings_credits_opentopo_name, "https://opentopomap.org"),
 )
 private val WEATHER_CREDITS = listOf(CreditLink(R.string.settings_credits_meteoblue_name, "https://www.meteoblue.com"))
+// RIC-23 (lot F2) : le modèle de terrain de l'altitude estimée (lot F1) ; sa licence demande la
+// mention affichée sous la rubrique (settings_credits_copernicus_notice).
+private val ELEVATION_CREDITS = listOf(CreditLink(R.string.settings_credits_copernicus_name, "https://registry.opendata.aws/copernicus-dem/"))
 private val LIBRARY_CREDITS = listOf(
     CreditLink(R.string.settings_credits_osmdroid_name, "https://github.com/osmdroid/osmdroid"),
     CreditLink(R.string.settings_credits_jpx_name, "https://github.com/jenetics/jpx"),
@@ -1399,6 +1402,13 @@ private fun CreditsSection(onOpenUrl: (String) -> Unit) {
     SettingsSection(label = stringResource(R.string.settings_credits_section_title)) {
         CreditRow(stringResource(R.string.settings_credits_maps_label), MAP_LAYER_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_weather_label), WEATHER_CREDITS, onOpenUrl)
+        CreditRow(stringResource(R.string.settings_credits_elevation_label), ELEVATION_CREDITS, onOpenUrl)
+        Text(
+            stringResource(R.string.settings_credits_copernicus_notice),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
         CreditRow(stringResource(R.string.settings_credits_libraries_label), LIBRARY_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_license_label), LICENSE_CREDITS, onOpenUrl)
         // RIC-210 : les adresses du site et de la politique vivent dans les ressources de chaînes,

@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v27.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v28.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v27.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v28.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -252,7 +252,7 @@
     <string name="settings_manual_penalty_field_label">Ascent penalty</string>
     <string name="settings_nonfree_section_title">Non-free features</string>
     <string name="settings_nonfree_toggle_label">Disable non-free features</string>
-    <string name="settings_nonfree_toggle_description">Turns off the Esri satellite layer and the Meteoblue weather link</string>
+    <string name="settings_nonfree_toggle_description">Turns off the Esri satellite layer, the Meteoblue weather link and Copernicus estimated elevation</string>
 
     <!-- Stockage et espace utilisé -->
     <string name="photo_purge_progress_title">Deleting photos</string>
@@ -737,10 +737,22 @@
     <string name="gpximport_export_chooser_title">Open track</string>
 
     <!-- Création de parcours (RIC-23, lot F1) -->
-    <string name="route_segment_elevation_model">Elevation estimated from a terrain model</string>
     <string name="route_segment_elevation_missing">No elevation: this section\'s gain is uncertain</string>
     <plurals name="route_create_elevation_partial">
         <item quantity="one">Partial gain: %1$d section without elevation</item>
         <item quantity="other">Partial gain: %1$d sections without elevation</item>
     </plurals>
+
+    <!-- Planification (RIC-23, lot F2 : altitude estimée) -->
+    <string name="planif_elevation_estimate_dialog_title">Track without elevation</string>
+    <string name="planif_elevation_estimate_dialog_body">This track has no elevation. Bivouac can estimate it from a terrain model (Copernicus GLO-30) by downloading about 3 MB.</string>
+    <string name="planif_elevation_estimate_confirm">Estimate</string>
+    <string name="planif_elevation_estimate_decline">Keep without elevation</string>
+    <string name="planif_menu_estimate_elevation">Estimate elevation</string>
+    <string name="planif_elevation_estimate_failed">Elevation unavailable for now: check the connection and try again from the menu.</string>
+
+    <!-- Réglages -->
+    <string name="settings_credits_elevation_label">Elevation</string>
+    <string name="settings_credits_copernicus_name">Copernicus DEM GLO-30</string>
+    <string name="settings_credits_copernicus_notice">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
 </resources>

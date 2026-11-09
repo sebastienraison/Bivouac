@@ -60,12 +60,14 @@ private fun legStatsLine(stats: TrackStats): String = stringResource(
     formatGroupedInt(stats.elevationLossMeters),
 )
 
-/** RIC-23 (lot F1) : la mention sous la ligne de stats d'un tronçon droit ; null en pente uniforme ou hors tronçon droit. */
+/**
+ * RIC-23 (lot F1, retouché au lot F2, Q134) : la mention sous la ligne de stats d'un tronçon droit.
+ * Seule l'absence se marque : une altitude du modèle ne porte aucune mention. Null sinon.
+ */
 @StringRes
 internal fun straightLegElevationText(elevation: StraightLegElevation?): Int? = when (elevation) {
-    StraightLegElevation.MODEL -> R.string.route_segment_elevation_model
     StraightLegElevation.MISSING -> R.string.route_segment_elevation_missing
-    StraightLegElevation.UNIFORM_SLOPE, null -> null
+    StraightLegElevation.MODEL, StraightLegElevation.UNIFORM_SLOPE, null -> null
 }
 
 /** Fenêtre de l'appui long sur un tronçon (maquette, écrans 4 et 6). */
@@ -101,7 +103,7 @@ internal fun LegMenuDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // Lot F1 : d'où vient l'altitude d'un tronçon droit ; rien en pente uniforme.
+                // Lot F1 : la marque « sans altitude » d'un tronçon droit ; rien sinon (Q134).
                 straightLegElevationText(elevation)?.let { res ->
                     Text(
                         stringResource(res),
