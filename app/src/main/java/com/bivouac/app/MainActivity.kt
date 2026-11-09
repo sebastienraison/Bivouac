@@ -350,6 +350,7 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                     pendingEditedRoute = request
                     navController.popBackStack()
                 },
+                onSectionSelected = ::onSectionSelected,
                 pendingRevecResult = pendingRevecResult,
                 onPendingRevecResultConsumed = { pendingRevecResult = null },
             )

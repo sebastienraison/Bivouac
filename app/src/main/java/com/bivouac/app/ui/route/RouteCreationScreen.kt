@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,12 +50,16 @@ import com.bivouac.app.route.RouteCreationViewModel
 import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.map.MapControls
+import com.bivouac.app.ui.nav.AppSection
+import com.bivouac.app.ui.nav.SectionMenuButton
 import com.bivouac.app.ui.map.MapLayer
 
 /**
  * RIC-23, lot B : l'écran de création de parcours. Plein écran, sans en-tête de section. Il ne parle
  * qu'à [RouteCreationViewModel], qui vit avec l'entrée de la pile de navigation qui l'affiche.
  *
+ * - [onSectionSelected] : lot M, le bouton de section ; « Planification » ne fait rien, les autres
+ *   sections sont ouvertes sans rien demander (la création reste en pile sauvegardée).
  * - [onClose] : sortie sans enregistrer (croix ou retour système, confirmés s'il y a des points).
  * - [onRouteDone] : « Enregistrer » au dialogue de nommage ; l'appelant remet la trace à la
  *   Planification et ferme l'écran. Si une opération longue tient le verrou à ce moment, l'écran
@@ -83,6 +89,7 @@ fun RouteCreationScreen(
     onClose: () -> Unit,
     onRouteDone: (CreatedRouteRequest) -> Unit,
     onRouteEdited: (EditedRouteRequest) -> Unit,
+    onSectionSelected: (AppSection) -> Unit,
     modifier: Modifier = Modifier,
     pendingRevecResult: RevecResult.Done? = null,
     onPendingRevecResultConsumed: () -> Unit = {},
@@ -334,14 +341,30 @@ fun RouteCreationScreen(
             )
         }
 
-        MapControls(
-            selectedLayer = selectedLayer,
-            onLayerSelected = settings::setLayer,
-            recenterEnabled = draft.points.isNotEmpty(),
-            onRecenterClick = { recenterSignal++ },
-            nonFreeFeaturesDisabled = nonFreeDisabled,
-            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp),
-        )
+        // Lot M : même colonne que la Planification (bouton de section puis contrôles de carte).
+        // 16 dp de marge + 40 dp de bouton : c'est la réserve de 56 dp que la mention de la couche
+        // laisse déjà à droite (RouteCreationMap). Le bouton reste actif dans tous les états.
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionMenuButton(
+                current = AppSection.PLANIFICATION,
+                // Planification : on y est déjà, rien à faire (onSectionSelected dépilerait l'écran).
+                // Toute autre section : appel direct, ni dialogue ni enregistrement ni abandon. Ce qui
+                // garde la création en cours est la sauvegarde de pile de MainActivity.onSectionSelected
+                // (popUpTo { saveState = true }, restoreState = true) : l'entrée et son ViewModel sont
+                // rétablis au retour vers la Planification. À PROUVER EN RECETTE sur le S22, non testé en JVM.
+                onSelect = { section -> if (section != AppSection.PLANIFICATION) onSectionSelected(section) },
+            )
+            MapControls(
+                selectedLayer = selectedLayer,
+                onLayerSelected = settings::setLayer,
+                recenterEnabled = draft.points.isNotEmpty(),
+                onRecenterClick = { recenterSignal++ },
+                nonFreeFeaturesDisabled = nonFreeDisabled,
+            )
+        }
 
         RouteCreationPanel(
             title = if (editsExisting) R.string.route_edit_title else R.string.route_create_title,
