@@ -1,5 +1,6 @@
 package com.bivouac.app.route.revec
 
+import com.bivouac.app.data.gpx.GeoMath
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.LegMode
@@ -77,8 +78,9 @@ data class RevecSummary(
 /** Ce que rend [Revectorizer.revectorize]. Ni bivouacs ni nom : le lot G2 s'en occupe. */
 sealed interface RevecResult {
     /**
-     * Le parcours : [points] (points d'appui, coordonnées des points de la trace d'origine) et [legs]
-     * (`legs[i]` relie `points[i]` à `points[i + 1]`).
+     * Le parcours : [points] (points d'appui) et [legs] (`legs[i]` relie `points[i]` à
+     * `points[i + 1]`). Lot H : un point d'appui touché par un tronçon routé est à la position du bout
+     * de sa géométrie (le point d'accroche de BRouter) ; sinon au point de la trace d'origine.
      */
     data class Done(val points: List<RoutePoint>, val legs: List<RevecLeg>, val summary: RevecSummary) : RevecResult {
         /**
@@ -99,6 +101,16 @@ sealed interface RevecResult {
 
 /** Écart maximal (Hausdorff symétrique) au-delà duquel un recalcul est refusé (décision 1, 09/11). */
 internal const val ACCEPT_THRESHOLD_METERS = 60.0
+
+/**
+ * Lot H (décision de Seb du 09/11) : un recalcul dont la géométrie fait moins de cette fraction de la
+ * longueur d'origine du tronçon est un échec (ligne droite, sans zoom), même sous le seuil d'écart.
+ * Au banc du 09/11, 10 tronçons routés acceptés sur 731 avaient les deux bouts accrochés presque au
+ * même nœud : géométrie de moins de la moitié de l'origine, écart de 41 à 60 m. Exemple relevé à la
+ * recette (52 points, seuil 60 m) : 13 m de géométrie pour 63 m de trace, écart de 58,4 m, accepté
+ * avant ce critère et invisible sous le marqueur.
+ */
+internal const val MIN_LENGTH_RATIO = 0.5
 
 /** Essai 1 : Douglas-Peucker large, peu de points d'appui (décision 3, 09/11). */
 internal const val FIRST_TOLERANCE_METERS = 50.0
@@ -162,7 +174,7 @@ class Revectorizer(
             }
             val chosen = outcomes.singleOrNull() ?: outcomes.first { it.stats === preferredAttempt(first.stats, outcomes[1].stats) }
             RevecResult.Done(
-                points = chosen.anchors.map { RoutePoint(points[it].latitude, points[it].longitude) },
+                points = chosen.positions,
                 legs = chosen.pieces.map { RevecLeg(it.mode, it.geometry) },
                 summary = RevecSummary(
                     chosenAttempt = chosen.stats.attempt,
@@ -180,7 +192,7 @@ class Revectorizer(
 
     private class Piece(val start: Int, val end: Int, val mode: LegMode, val geometry: List<TrackPoint>)
 
-    private class AttemptOutcome(val pieces: List<Piece>, val anchors: List<Int>, val stats: RevecAttemptStats)
+    private class AttemptOutcome(val pieces: List<Piece>, val positions: List<RoutePoint>, val stats: RevecAttemptStats)
 
     /** Un refus qui arrête tout ; jamais une [CancellationException]. */
     private class AbortSignal(val refusal: RoutingResult) : Exception() {
@@ -209,7 +221,7 @@ class Revectorizer(
             onEvent(RevecEvent.AttemptStarted(number, tolerance))
             val anchors = douglasPeuckerIndices(ctx.points, tolerance, ctx.projection)
             val n = anchors.size - 1
-            val perLeg = arrayOfNulls<List<Piece>>(n)
+            val perLeg = arrayOfNulls<List<RevecPiece>>(n)
             val divergent = ArrayList<Pair<Int, List<TrackPoint>>>()
             // Phase 1 : un appel par tronçon de base.
             for (k in 0 until n) {
@@ -219,13 +231,13 @@ class Revectorizer(
                 when (val outcome = call(a, b)) {
                     is CallOutcome.Routed ->
                         if (outcome.deviation <= ACCEPT_THRESHOLD_METERS) {
-                            perLeg[k] = listOf(Piece(a, b, LegMode.TRAILS, outcome.points))
+                            perLeg[k] = listOf(RevecPiece(a, b, outcome.points))
                         } else {
                             divergent += k to outcome.points
                         }
                     CallOutcome.Failed -> {
                         // Échec, quel qu'en soit le motif : ligne droite, sans zoom (décision 2).
-                        perLeg[k] = listOf(straight(a, b))
+                        perLeg[k] = listOf(RevecPiece(a, b, null))
                     }
                 }
             }
@@ -235,7 +247,13 @@ class Revectorizer(
             onEvent(RevecEvent.Refining(number, 0, zoomMax))
             for ((k, recalc) in divergent) perLeg[k] = zoom(anchors[k], anchors[k + 1], recalc, pass = 1)
 
-            val pieces = perLeg.flatMap { it!! }
+            // Lot H : les lignes droites, construites depuis les positions recalées.
+            val spans = perLeg.flatMap { it!! }
+            val positions = recalibratedPositions(spans, ctx.points)
+            val pieces = spans.map { span ->
+                span.routed?.let { Piece(span.start, span.end, LegMode.TRAILS, it) }
+                    ?: straight(span.start, span.end, positions.getValue(span.start), positions.getValue(span.end))
+            }
             val boundaries = listOf(pieces.first().start) + pieces.map { it.end }
             val total = ctx.cumulative.last()
             val straightLength = pieces.filter { it.mode == LegMode.STRAIGHT }.sumOf { ctx.cumulative[it.end] - ctx.cumulative[it.start] }
@@ -249,30 +267,33 @@ class Revectorizer(
                 callCount = calls,
                 duration = mark.elapsedNow(),
             )
-            return AttemptOutcome(pieces, boundaries, stats)
+            return AttemptOutcome(pieces, boundaries.map { positions.getValue(it) }, stats)
         }
 
         /**
          * Passe [pass] (1 ou 2) du zoom de [a, b] face à [recalc] : localisation, découpe ; un morceau
          * routé encore divergent est redécoupé en passe 2, et passe entier en ligne droite après.
          */
-        private suspend fun zoom(a: Int, b: Int, recalc: List<TrackPoint>, pass: Int): List<Piece> {
-            val out = ArrayList<Piece>()
+        private suspend fun zoom(a: Int, b: Int, recalc: List<TrackPoint>, pass: Int): List<RevecPiece> {
+            val out = ArrayList<RevecPiece>()
             for (span in divergenceSpans(ctx.points, a, b, recalc, ACCEPT_THRESHOLD_METERS, ctx.projection)) {
                 if (span.straight) {
-                    out += straight(span.start, span.end)
+                    out += RevecPiece(span.start, span.end, null)
                     continue
                 }
                 val outcome = call(span.start, span.end, zoom = true)
                 when {
-                    outcome !is CallOutcome.Routed -> out += straight(span.start, span.end)
-                    outcome.deviation <= ACCEPT_THRESHOLD_METERS -> out += Piece(span.start, span.end, LegMode.TRAILS, outcome.points)
+                    outcome !is CallOutcome.Routed -> out += RevecPiece(span.start, span.end, null)
+                    outcome.deviation <= ACCEPT_THRESHOLD_METERS -> out += RevecPiece(span.start, span.end, outcome.points)
                     pass == 1 -> out += zoom(span.start, span.end, outcome.points, pass = 2)
-                    else -> out += straight(span.start, span.end)
+                    else -> out += RevecPiece(span.start, span.end, null)
                 }
             }
             return out
         }
+
+        /** Longueur d'origine (haversine, le long de la trace) du morceau [a, b]. */
+        private fun originLength(a: Int, b: Int): Double = ctx.cumulative[b] - ctx.cumulative[a]
 
         private suspend fun call(a: Int, b: Int, zoom: Boolean = false): CallOutcome {
             if (zoom) onEvent(RevecEvent.Refining(number, ++zoomCalls, zoomMax))
@@ -289,9 +310,10 @@ class Revectorizer(
                 RoutingResult.OtherError(e.toString())
             }
             return when (result) {
-                // Un GPX d'un seul point (les deux bouts accrochés au même nœud) est un échec du tronçon.
+                // Un GPX d'un seul point (les deux bouts accrochés au même nœud) est un échec du tronçon ;
+                // lot H : une géométrie de moins de MIN_LENGTH_RATIO de la longueur d'origine aussi.
                 is RoutingResult.Success ->
-                    if (result.points.size < 2) {
+                    if (result.points.size < 2 || polylineLengthMeters(result.points) < MIN_LENGTH_RATIO * originLength(a, b)) {
                         CallOutcome.Failed
                     } else {
                         CallOutcome.Routed(result.points, hausdorffMeters(result.points, ctx.points.subList(a, b + 1), ctx.projection))
@@ -303,11 +325,12 @@ class Revectorizer(
             }
         }
 
-        /** Ligne droite par [StraightLegBuilder] (lot F1), jamais par BRouter. */
-        private suspend fun straight(a: Int, b: Int): Piece {
+        /**
+         * Ligne droite par [StraightLegBuilder] (lot F1), jamais par BRouter, de [from] à [to] : les
+         * positions recalées des bornes [a] et [b] (lot H).
+         */
+        private suspend fun straight(a: Int, b: Int, from: RoutePoint, to: RoutePoint): Piece {
             currentCoroutineContext().ensureActive()
-            val from = ctx.points[a].toRoutePoint()
-            val to = ctx.points[b].toRoutePoint()
             val geometry = try {
                 straightLegs.build(from, to)
             } catch (e: CancellationException) {
@@ -322,3 +345,8 @@ class Revectorizer(
 }
 
 private fun TrackPoint.toRoutePoint() = RoutePoint(latitude, longitude)
+
+
+/** Longueur haversine d'une polyligne, en mètres. */
+private fun polylineLengthMeters(points: List<TrackPoint>): Double =
+    points.zipWithNext().sumOf { (p, q) -> GeoMath.haversineMeters(p.latitude, p.longitude, q.latitude, q.longitude) }

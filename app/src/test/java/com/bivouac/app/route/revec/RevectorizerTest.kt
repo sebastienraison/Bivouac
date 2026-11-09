@@ -324,4 +324,62 @@ class RevectorizerTest {
             attempt1,
         )
     }
+
+    // --- Lot H : recalage, critère des 50 % ---
+
+    /** [r] accroché 0,0002 degré (environ 22 m) plus au nord, à ses deux bouts seulement. */
+    private fun snappedEnds(r: RoutingResult): RoutingResult {
+        val pts = (r as RoutingResult.Success).points.toMutableList()
+        pts[0] = p(pts[0].latitude + 0.0002, pts[0].longitude)
+        pts[pts.lastIndex] = p(pts.last().latitude + 0.0002, pts.last().longitude)
+        return RoutingResult.Success(pts)
+    }
+
+    @Test
+    fun boundariesAreSnappedAndStraightLegsStartFromThem() {
+        val track = line(21)
+        val engine = ScriptedEngine(track) { a, b ->
+            if (a == 0 && b == 20) {
+                RoutingResult.Success(track.toMutableList().also { it[10] = p(0.002, 0.010) })
+            } else {
+                snappedEnds(follow(track, a, b))
+            }
+        }
+        val r = done(run(engine, track))
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT, LegMode.TRAILS), r.legs.map { it.mode })
+        val snapped = listOf(0, 9, 11, 20).map { RoutePoint(track[it].latitude + 0.0002, track[it].longitude) }
+        assertEquals(snapped, r.points)
+        // Chaque borne est le bout de la géométrie routée qui la touche ; la ligne droite part de là.
+        assertEquals(straightLegGeometry(snapped[1], snapped[2]), r.legs[1].points)
+        assertEquals(r.legs[0].points.last().latitude, r.legs[1].points.first().latitude, 0.0)
+        assertEquals(r.legs[2].points.first().latitude, r.legs[1].points.last().latitude, 0.0)
+        // Statistiques inchangées par le recalage : longueurs d'origine entre indices.
+        assertEquals(10.0, r.summary.straightSharePercent, 1e-9)
+        assertEquals(4, r.summary.anchorCount)
+        assertEquals(listOf(0 to 20, 0 to 9, 11 to 20, 0 to 20, 0 to 9, 11 to 20), engine.calls)
+        assertEquals(1, r.summary.chosenAttempt)
+    }
+
+    @Test
+    fun aRecalcShorterThanHalfTheOriginIsAFailureWithoutZoom() {
+        val track = line(21)
+        val events = mutableListOf<Any>()
+        // Deux bouts accrochés presque au même endroit : environ 222 m pour 2 224 m d'origine.
+        val engine = ScriptedEngine(track) { a, b -> RoutingResult.Success(listOf(track[(a + b) / 2 - 1], track[(a + b) / 2 + 1])) }
+        val r = done(run(engine, track, events = events))
+        assertEquals(listOf(RevecLeg(LegMode.STRAIGHT, straightLegGeometry(r.points[0], r.points[1]))), r.legs)
+        assertEquals("un appel par essai, aucun zoom", listOf(0 to 20, 0 to 20), engine.calls)
+        assertTrue(events.filterIsInstance<RevecEvent.Refining>().all { it.done == 0 && it.max == 0 })
+    }
+
+    @Test
+    fun aRecalcOfExactlyHalfTheOriginIsAccepted() {
+        // Aller-retour inventé : 0 -> environ 44 m -> 0. Douglas-Peucker n'en garde que les deux bouts
+        // (même endroit) ; le recalcul [aller] fait exactement la moitié de l'origine, écart nul.
+        val track = listOf(p(0.0, 0.0), p(0.0, 0.0004), p(0.0, 0.0))
+        val engine = ScriptedEngine(track) { _, _ -> RoutingResult.Success(listOf(track[0], track[1])) }
+        val r = done(run(engine, track))
+        assertEquals(listOf(LegMode.TRAILS), r.legs.map { it.mode })
+        assertEquals(1, r.summary.attempts.size)
+    }
 }

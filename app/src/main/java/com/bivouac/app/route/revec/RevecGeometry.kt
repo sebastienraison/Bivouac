@@ -2,6 +2,7 @@ package com.bivouac.app.route.revec
 
 import com.bivouac.app.data.gpx.GeoMath
 import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.route.RoutePoint
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -210,3 +211,30 @@ internal fun cumulativeLengthsMeters(points: List<TrackPoint>): DoubleArray {
     }
     return c
 }
+
+/**
+ * Lot H : un morceau [start, end] d'un essai avant la construction des lignes droites : [routed] est
+ * la géométrie acceptée d'un tronçon routé, null pour une ligne droite (construite à la fin, depuis
+ * les positions recalées).
+ */
+internal class RevecPiece(val start: Int, val end: Int, val routed: List<TrackPoint>?) {
+    val straight: Boolean get() = routed == null
+}
+
+/**
+ * Lot H : la position de chaque borne de [pieces] : le bout de la géométrie routée qui y finit, sinon
+ * de celle qui y commence (le point d'accroche de BRouter) ; sinon le point de [track].
+ */
+internal fun recalibratedPositions(pieces: List<RevecPiece>, track: List<TrackPoint>): Map<Int, RoutePoint> {
+    val out = HashMap<Int, RoutePoint>()
+    for (s in pieces) {
+        out[s.start] = track[s.start].toRoutePoint()
+        out[s.end] = track[s.end].toRoutePoint()
+    }
+    // Ce qui commence à une borne, écrasé ensuite par ce qui y finit.
+    for (s in pieces) s.routed?.let { out[s.start] = it.first().toRoutePoint() }
+    for (s in pieces) s.routed?.let { out[s.end] = it.last().toRoutePoint() }
+    return out
+}
+
+private fun TrackPoint.toRoutePoint() = RoutePoint(latitude, longitude)
