@@ -207,8 +207,10 @@ class GpxImportMakeEditableTest {
         assertEquals(1, engine.binds)
         waitUntil { engine.unbinds == 1 }
         assertNull(viewModel.revecProgress.value)
-        assertEquals(listOf(LegMode.TRAILS), result.legs.map { it.mode })
-        assertEquals(0, result.summary.straightLegCount)
+        // Lot I : tout suit des sentiers aux deux seuils, tracés identiques : une seule variante.
+        assertEquals(1, result.variants.size)
+        assertEquals(listOf(LegMode.TRAILS), result.defaultVariant.legs.map { it.mode })
+        assertEquals(0, result.defaultVariant.summary.straightLegCount)
         // La session est sur le disque, bivouacs compris, avant toute ouverture de l'écran de création.
         val session = runBlocking { SavedTrackRepository(application).loadLast() }!!
         assertEquals(line.points.map { it.latitude }, session.track.points.map { it.latitude })

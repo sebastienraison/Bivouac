@@ -15,11 +15,13 @@ import com.bivouac.app.route.Pts.B
 import com.bivouac.app.route.Pts.C
 import com.bivouac.app.route.revec.RevecAttemptStats
 import com.bivouac.app.route.revec.RevecLeg
+import com.bivouac.app.route.revec.RevecLevel
 import com.bivouac.app.route.revec.RevecOrigin
 import com.bivouac.app.route.revec.RevecOriginSource
 import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.route.revec.RevecSummary
 import com.bivouac.app.route.revec.RevecSummaryLine
+import com.bivouac.app.route.revec.RevecVariant
 import com.bivouac.app.route.revec.SessionRevecOriginSource
 import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
@@ -71,7 +73,8 @@ class RouteCreationViewModelRevecTest {
     // Le résultat : A-B par les sentiers, B-C en ligne droite.
     private val ab = listOf(tp(45.0, 6.0), tp(45.005, 6.0005), tp(45.01, 6.0))
     private val bc = listOf(tp(45.01, 6.0, null), tp(45.01, 6.01, null))
-    private val result = RevecResult.Done(
+    private val trails = RevecVariant(
+        level = RevecLevel.TRAILS,
         points = listOf(A, B, C),
         legs = listOf(RevecLeg(LegMode.TRAILS, ab), RevecLeg(LegMode.STRAIGHT, bc)),
         summary = RevecSummary(
@@ -81,6 +84,9 @@ class RouteCreationViewModelRevecTest {
             duration = Duration.ZERO,
         ),
     )
+
+    // Lot I : un résultat à une seule variante, écran identique au lot G2.
+    private val result = RevecResult.Done(listOf(trails), RevecLevel.TRAILS, identityGapMeters = 0.0, callCount = 2, duration = Duration.ZERO)
 
     private class FakeOrigin(var origin: RevecOrigin?) : RevecOriginSource {
         var opened = 0

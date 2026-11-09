@@ -226,14 +226,16 @@ class RouteCreationViewModel internal constructor(
      */
     fun openRevecResult(result: RevecResult.Done) {
         if (!awaitsRevecResult) return
-        val draft = result.toDraft()
+        // Lot I : la variante du niveau par défaut.
+        val variant = result.defaultVariant
+        val draft = variant.toDraft()
         if (!controller.load(draft)) {
             _editUnavailable.value = true
             return
         }
         editDraftReady = true
         val baseline = draft.skeleton()
-        val summary = RevecSummaryLine.of(result.summary)
+        val summary = RevecSummaryLine.of(variant.summary)
         savedStateHandle[KEY_REVEC_BASELINE] = baseline.encode()
         savedStateHandle[KEY_REVEC_SUMMARY] = doubleArrayOf(summary.straightLegCount.toDouble(), summary.straightSharePercent)
         savedStateHandle[KEY_SKELETON] = controller.draft.value.skeleton().encode()

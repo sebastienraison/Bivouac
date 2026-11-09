@@ -255,7 +255,7 @@ internal fun mergeStraightPieces(
     track: List<TrackPoint>,
     cumulative: DoubleArray,
     projection: LocalProjection,
-    thresholdMeters: Double = ACCEPT_THRESHOLD_METERS,
+    thresholdMeters: Double = THRESHOLD_TRAILS_METERS,
 ): List<RevecPiece> {
     val out = pieces.toMutableList()
     var i = 0

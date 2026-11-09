@@ -96,7 +96,8 @@ class RevectorizerTest {
     private fun run(engine: RoutingEngine, track: List<TrackPoint>, clock: TestTimeSource = TestTimeSource(), events: MutableList<Any> = mutableListOf()) =
         runBlocking { revectorizer(engine, clock).revectorize(HikeTrack("trace", track)) { events += it } }
 
-    private fun done(result: RevecResult) = result as RevecResult.Done
+    /** Lot I : la variante « Par les sentiers » (seuil 60 m), celle des lots G1 à H. */
+    private fun done(result: RevecResult) = (result as RevecResult.Done).variant(RevecLevel.TRAILS)!!
 
     // --- Tronçon par tronçon ---
 
@@ -169,9 +170,14 @@ class RevectorizerTest {
         assertEquals(2, r.summary.anchorCount)
         assertEquals(100.0, r.summary.straightSharePercent, 1e-9)
         assertEquals(7, r.summary.attempts[0].callCount)
-        // Six appels de zoom, le maximum annoncé.
+        // Six appels de zoom, le maximum annoncé pour un niveau. Lot I : le tronçon diverge aux deux
+        // seuils, le maximum compte les deux niveaux (12) ; les découpes sont les mêmes à 30 et à 60 m,
+        // le cache de l'essai sert le second niveau sans appel : six appels réels seulement.
         val refining = events.filterIsInstance<RevecEvent.Refining>().filter { it.attempt == 1 }
-        assertEquals((0..6).map { RevecEvent.Refining(1, it, 6) }, refining)
+        assertEquals((0..6).map { RevecEvent.Refining(1, it, 12) }, refining)
+        val result = run(ScriptedEngine(track) { a, b -> bumped(track, a, b) }, track) as RevecResult.Done
+        assertEquals(14, result.callCount)
+        assertEquals(listOf(7, 7), result.variant(RevecLevel.TRAILS)!!.summary.attempts.map { it.callCount })
     }
 
     @Test
@@ -205,7 +211,8 @@ class RevectorizerTest {
         run(engine, track, events = events)
         val refining = events.filterIsInstance<RevecEvent.Refining>().filter { it.attempt == 1 }
         assertTrue(refining.isNotEmpty())
-        assertTrue(refining.all { it.max == 6 })
+        // Lot I : le tronçon diverge aux deux seuils, 6 par niveau ; toujours pas 24.
+        assertTrue(refining.all { it.max == 12 })
     }
 
     // --- Abandon ---
@@ -318,10 +325,11 @@ class RevectorizerTest {
                 "call 0-10",
                 RevecEvent.BaseLeg(1, 2, 2),
                 "call 10-20",
-                RevecEvent.Refining(1, 0, 6),
-                RevecEvent.Refining(1, 1, 6),
+                // Lot I : la bosse (~222 m) diverge aux deux seuils, M = 6 × 2.
+                RevecEvent.Refining(1, 0, 12),
+                RevecEvent.Refining(1, 1, 12),
                 "call 0-4",
-                RevecEvent.Refining(1, 2, 6),
+                RevecEvent.Refining(1, 2, 12),
                 "call 6-10",
             ),
             attempt1,
@@ -421,5 +429,141 @@ class RevectorizerTest {
         val withStraight = mergeStraightPieces(listOf(before, RevecPiece(5, 6, null), RevecPiece(6, 10, null)), track, cumulative, projection)
         assertEquals(listOf(0 to 5, 5 to 10), withStraight.map { it.start to it.end })
         assertEquals(listOf(false, true), withStraight.map { it.straight })
+    }
+
+    // --- Lot I : deux niveaux, une série ---
+
+    /** [track] de [a] à [b], son point du milieu décalé vers le nord de [degrees] (0,000405 : environ 45 m). */
+    private fun spiked(track: List<TrackPoint>, a: Int, b: Int, degrees: Double): RoutingResult {
+        val rec = track.subList(a, b + 1).toMutableList()
+        val m = (b - a) / 2
+        rec[m] = p(rec[m].latitude + degrees, rec[m].longitude)
+        return RoutingResult.Success(rec)
+    }
+
+    private fun result(r: RevecResult) = r as RevecResult.Done
+
+    @Test
+    fun aLegAcceptedAt60AndRefusedAt30GivesTwoVariantsWithBaseCallsMadeOnce() {
+        val track = line(21)
+        val events = mutableListOf<Any>()
+        // Le recalcul s'écarte d'environ 45 m au milieu : accepté à 60 m, divergent à 30 m.
+        val engine = ScriptedEngine(track) { a, b -> if (a == 0 && b == 20) spiked(track, a, b, 0.000405) else follow(track, a, b) }
+        val r = result(run(engine, track, events = events))
+        assertEquals(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), r.variants.map { it.level })
+        assertEquals(RevecLevel.TRAILS, r.defaultLevel)
+        assertEquals(RevecLevel.TRAILS, r.defaultVariant.level)
+        assertTrue("écart d'identité ${r.identityGapMeters}", r.identityGapMeters in 40.0..50.0)
+
+        val trails = r.variant(RevecLevel.TRAILS)!!
+        assertEquals(listOf(LegMode.TRAILS), trails.legs.map { it.mode })
+        assertEquals(1, trails.summary.attempts.size)
+        assertEquals("le niveau 60 n'utilise que l'appel de base", 1, trails.summary.attempts[0].callCount)
+
+        val close = r.variant(RevecLevel.CLOSE)!!
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT, LegMode.TRAILS), close.legs.map { it.mode })
+        assertEquals(listOf(0, 9, 11, 20).map { RoutePoint(track[it].latitude, track[it].longitude) }, close.points)
+        // Essai 2 pour le seul niveau 30 (une ligne droite à l'essai 1) ; même découpe, essai 1 gardé.
+        assertEquals(listOf(1, 2), close.summary.attempts.map { it.attempt })
+        assertEquals(1, close.summary.chosenAttempt)
+        assertEquals(listOf(3, 3), close.summary.attempts.map { it.callCount })
+
+        // Appels de base : un par essai, pas un par niveau ; le zoom du niveau 30 seulement.
+        assertEquals(listOf(0 to 20, 0 to 9, 11 to 20, 0 to 20, 0 to 9, 11 to 20), engine.calls)
+        assertEquals(2, engine.calls.count { it == 0 to 20 })
+        assertEquals(6, r.callCount)
+        assertEquals(6, trails.summary.callCount)
+        assertEquals(6, close.summary.callCount)
+        // Maximum de la phase 2 : 6 × (1 divergent à 30 m + 0 à 60 m).
+        assertEquals(
+            listOf(RevecEvent.Refining(1, 0, 6), RevecEvent.Refining(1, 1, 6), RevecEvent.Refining(1, 2, 6)),
+            events.filterIsInstance<RevecEvent.Refining>().filter { it.attempt == 1 },
+        )
+
+        // Chaque variante donne un brouillon complet.
+        for (v in r.variants) {
+            val draft = v.toDraft()
+            assertTrue(draft.isComplete)
+            assertEquals(v.points, draft.points)
+            assertEquals(v.legs.map { it.mode }, draft.legs.map { it.mode })
+            assertNotNull(draft.toHikeTrack("x")?.anchors)
+        }
+    }
+
+    @Test
+    fun identicalTracesAtBothLevelsGiveASingleTrailsVariant() {
+        // Tout est accepté aux deux seuils : même tracé, écart nul.
+        val track = corner()
+        val r = result(run(ScriptedEngine(track) { a, b -> follow(track, a, b) }, track))
+        assertEquals(listOf(RevecLevel.TRAILS), r.variants.map { it.level })
+        assertEquals(0.0, r.identityGapMeters, 1e-9)
+        assertNull(r.variant(RevecLevel.CLOSE))
+    }
+
+    @Test
+    fun differentAnchorsButTheSameTraceUnder15MetersGiveASingleVariant() {
+        // Bosse large autour du point 20 (40, 80, 40 m) : à 60 m la partie droite est [19, 21], à 30 m
+        // elle est [18, 22]. Les zooms suivent la trace, rectiligne : deux découpes différentes, mais
+        // deux tracés confondus, donc une seule variante.
+        val track = line(41)
+        val engine = ScriptedEngine(track) { a, b ->
+            if (a == 0 && b == 40) {
+                RoutingResult.Success(
+                    track.mapIndexed { i, q ->
+                        when (i) {
+                            19, 21 -> p(q.latitude + 0.00036, q.longitude)
+                            20 -> p(q.latitude + 0.00072, q.longitude)
+                            else -> q
+                        }
+                    },
+                )
+            } else {
+                follow(track, a, b)
+            }
+        }
+        val r = result(run(engine, track))
+        assertTrue(engine.calls.containsAll(listOf(0 to 19, 21 to 40, 0 to 18, 22 to 40)))
+        assertTrue("écart d'identité ${r.identityGapMeters}", r.identityGapMeters <= IDENTICAL_MAX_METERS)
+        assertEquals(listOf(RevecLevel.TRAILS), r.variants.map { it.level })
+        assertEquals(listOf(0, 19, 21, 40).map { RoutePoint(track[it].latitude, track[it].longitude) }, r.defaultVariant.points)
+    }
+
+    @Test
+    fun theSelectionBetweenAttemptsIsMadeLevelByLevel() {
+        // Rampe inventée culminant à ~40 m au point 10 : un tronçon à 50 m, deux à 25 m.
+        val track = (0..20).map { p(0.000036 * min(it, 20 - it), it * 0.001) }
+        // Essai 1 : échec. Essai 2 : chaque moitié s'écarte d'environ 45 m (acceptée à 60 m, divergente
+        // à 30 m) ; les zooms du niveau 30 échouent.
+        val engine = ScriptedEngine(track) { a, b ->
+            when {
+                a == 0 && b == 20 -> RoutingResult.OtherError("x")
+                (a == 0 && b == 10) || (a == 10 && b == 20) -> spiked(track, a, b, 0.000405)
+                else -> RoutingResult.OtherError("x")
+            }
+        }
+        val r = result(run(engine, track))
+        // L'essai 2 sert les deux niveaux ; ses appels de base sont faits une fois.
+        assertEquals(listOf(0 to 20, 0 to 10, 10 to 20, 0 to 4, 6 to 10, 10 to 14, 16 to 20), engine.calls)
+        assertEquals(7, r.callCount)
+
+        val trails = r.variant(RevecLevel.TRAILS)!!
+        assertEquals(listOf(100.0, 0.0), trails.summary.attempts.map { it.straightSharePercent })
+        assertEquals("niveau 60 : l'essai 2, sans ligne droite", 2, trails.summary.chosenAttempt)
+        assertEquals(listOf(LegMode.TRAILS, LegMode.TRAILS), trails.legs.map { it.mode })
+
+        val close = r.variant(RevecLevel.CLOSE)!!
+        assertEquals(listOf(100.0, 100.0), close.summary.attempts.map { it.straightSharePercent })
+        assertEquals(listOf(2, 3), close.summary.attempts.map { it.anchorCount })
+        assertEquals("niveau 30 : à part égale, le moins de points d'appui, l'essai 1", 1, close.summary.chosenAttempt)
+        assertEquals(listOf(LegMode.STRAIGHT), close.legs.map { it.mode })
+        assertEquals(listOf(1, 2), trails.summary.attempts.map { it.callCount })
+        assertEquals(listOf(1, 6), close.summary.attempts.map { it.callCount })
+    }
+
+    @Test
+    fun theTwoThresholdsAndTheIdentityLimit() {
+        assertEquals(30.0, RevecLevel.CLOSE.thresholdMeters, 0.0)
+        assertEquals(60.0, RevecLevel.TRAILS.thresholdMeters, 0.0)
+        assertEquals(15.0, IDENTICAL_MAX_METERS, 0.0)
     }
 }

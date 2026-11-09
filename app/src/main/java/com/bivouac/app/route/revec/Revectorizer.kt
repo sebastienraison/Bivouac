@@ -41,7 +41,9 @@ sealed interface RevecEvent {
      * Phase 2 : une fois à la fin de la phase 1 avec [done] = 0 (même si [max] vaut 0), puis juste
      * avant chaque appel de zoom, [done] comptant les appels de zoom réellement faits (1, 2, ...).
      * [max] = [ZOOM_CALLS_PER_LEG] × le nombre de tronçons divergents de l'essai (lot G2 : sans les
-     * tronçons en échec, qui ne zooment pas) : un maximum, [done] peut s'arrêter avant.
+     * tronçons en échec, qui ne zooment pas) : un maximum, [done] peut s'arrêter avant. Lot I : les
+     * deux niveaux ensemble, [max] = 6 × (divergents à 30 m + divergents à 60 m) ; un appel servi par
+     * le cache de l'essai n'est pas un appel, il n'émet rien.
      */
     data class Refining(val attempt: Int, val done: Int, val max: Int) : RevecEvent
 }
@@ -49,7 +51,27 @@ sealed interface RevecEvent {
 /** Un tronçon du parcours produit : son mode et sa géométrie, prête pour [LegState.Computed]. */
 data class RevecLeg(val mode: LegMode, val points: List<TrackPoint>)
 
-/** Agrégats d'un essai. */
+/**
+ * Lot I (décisions de Seb du 09/11, Q160 et Q161) : les deux niveaux de revectorisation, calculés dans
+ * la même série. Chacun porte son seuil d'acceptation : écart maximal (Hausdorff symétrique) au-delà
+ * duquel un recalcul est refusé, puis zoomé ; c'est aussi le seuil de la fusion des lignes droites.
+ */
+enum class RevecLevel(val thresholdMeters: Double) {
+    /** « Au plus près de la trace » : le tracé colle à la trace, plus de lignes droites. */
+    CLOSE(THRESHOLD_CLOSE_METERS),
+
+    /** « Par les sentiers », le défaut : BRouter corrige plus souvent la trace. */
+    TRAILS(THRESHOLD_TRAILS_METERS),
+}
+
+/**
+ * Agrégats d'un essai, pour un niveau. Lot I : les appels de base de l'essai sont faits une fois et
+ * servent aux deux niveaux ; [callCount] compte ceux que CE niveau a utilisés (les appels de base,
+ * plus ses appels de zoom, y compris ceux servis par le cache de l'essai), donc ce que le niveau
+ * aurait coûté seul. La somme des deux niveaux dépasse le nombre réel d'appels : celui-ci est dans
+ * [RevecSummary.callCount] et [RevecResult.Done.callCount]. [duration] : durée de tout l'essai, les
+ * deux niveaux ensemble.
+ */
 data class RevecAttemptStats(
     val attempt: Int,
     val toleranceMeters: Double,
@@ -57,12 +79,16 @@ data class RevecAttemptStats(
     /** Part de la longueur d'ORIGINE (haversine) couverte par des tronçons droits, en %. */
     val straightSharePercent: Double,
     val anchorCount: Int,
-    /** Appels à BRouter (base et zoom) ; les lignes droites n'en font aucun. */
+    /** Appels à BRouter (base et zoom) utilisés par ce niveau ; les lignes droites n'en font aucun. */
     val callCount: Int,
     val duration: Duration,
 )
 
-/** Bilan : les agrégats de l'essai retenu, les appels et la durée de toute la revectorisation. */
+/**
+ * Bilan d'un niveau : les agrégats de son essai retenu ([attempts] : l'essai 1, et l'essai 2 si ce
+ * niveau l'a demandé), les appels réels et la durée de toute la revectorisation (lot I : toute la
+ * série, les deux niveaux ensemble).
+ */
 data class RevecSummary(
     val chosenAttempt: Int,
     val attempts: List<RevecAttemptStats>,
@@ -75,21 +101,54 @@ data class RevecSummary(
     val anchorCount: Int get() = chosen.anchorCount
 }
 
+/**
+ * Lot I : le parcours d'un niveau. [points] (points d'appui) et [legs] (`legs[i]` relie `points[i]` à
+ * `points[i + 1]`). Lot H : un point d'appui touché par un tronçon routé est à la position du bout de
+ * sa géométrie (le point d'accroche de BRouter) ; sinon au point de la trace d'origine.
+ */
+data class RevecVariant(
+    val level: RevecLevel,
+    val points: List<RoutePoint>,
+    val legs: List<RevecLeg>,
+    val summary: RevecSummary,
+) {
+    /**
+     * Le brouillon de l'écran de création, tous tronçons calculés. Ids provisoires (1, 2, ...)
+     * comme [RouteDraft.fromHikeTrack] : [com.bivouac.app.route.RouteDraftController.load] les
+     * renumérote.
+     */
+    fun toDraft(): RouteDraft =
+        RouteDraft(points, legs.mapIndexed { i, leg -> RouteLeg(i + 1L, leg.mode, LegState.Computed(leg.points)) })
+
+    /** Les géométries des tronçons mises bout à bout. */
+    internal fun geometry(): List<TrackPoint> = legs.flatMap { it.points }
+}
+
 /** Ce que rend [Revectorizer.revectorize]. Ni bivouacs ni nom : le lot G2 s'en occupe. */
 sealed interface RevecResult {
     /**
-     * Le parcours : [points] (points d'appui) et [legs] (`legs[i]` relie `points[i]` à
-     * `points[i + 1]`). Lot H : un point d'appui touché par un tronçon routé est à la position du bout
-     * de sa géométrie (le point d'accroche de BRouter) ; sinon au point de la trace d'origine.
+     * Lot I : une variante par niveau présent, dans l'ordre de [RevecLevel] ([RevecLevel.CLOSE] puis
+     * [RevecLevel.TRAILS]). Quand les tracés des deux niveaux sont quasiment identiques
+     * ([identityGapMeters] ≤ [IDENTICAL_MAX_METERS]), seule celle de [RevecLevel.TRAILS] est rendue.
+     * [defaultLevel] : celle à montrer d'abord, toujours présente. [callCount] et [duration] : les
+     * appels réels à BRouter et la durée de toute la série.
      */
-    data class Done(val points: List<RoutePoint>, val legs: List<RevecLeg>, val summary: RevecSummary) : RevecResult {
-        /**
-         * Le brouillon de l'écran de création, tous tronçons calculés. Ids provisoires (1, 2, ...)
-         * comme [RouteDraft.fromHikeTrack] : [com.bivouac.app.route.RouteDraftController.load] les
-         * renumérote.
-         */
-        fun toDraft(): RouteDraft =
-            RouteDraft(points, legs.mapIndexed { i, leg -> RouteLeg(i + 1L, leg.mode, LegState.Computed(leg.points)) })
+    data class Done(
+        val variants: List<RevecVariant>,
+        val defaultLevel: RevecLevel,
+        /** Hausdorff symétrique entre les tracés finaux des deux niveaux, en mètres, projection locale. */
+        val identityGapMeters: Double,
+        val callCount: Int,
+        val duration: Duration,
+    ) : RevecResult {
+        init {
+            require(variants.isNotEmpty() && variants.any { it.level == defaultLevel })
+        }
+
+        fun variant(level: RevecLevel): RevecVariant? = variants.firstOrNull { it.level == level }
+
+        /** La variante de [defaultLevel]. */
+        val defaultVariant: RevecVariant get() = variants.first { it.level == defaultLevel }
     }
 
     /**
@@ -99,8 +158,20 @@ sealed interface RevecResult {
     data class Aborted(val cause: RoutingResult) : RevecResult
 }
 
-/** Écart maximal (Hausdorff symétrique) au-delà duquel un recalcul est refusé (décision 1, 09/11). */
-internal const val ACCEPT_THRESHOLD_METERS = 60.0
+/** Lot I : seuil d'acceptation du niveau « Au plus près de la trace » (Q161, 09/11). */
+internal const val THRESHOLD_CLOSE_METERS = 30.0
+
+/**
+ * Lot I : seuil d'acceptation du niveau « Par les sentiers », le défaut ; le seuil unique des lots G1
+ * à H (décision 1, 09/11).
+ */
+internal const val THRESHOLD_TRAILS_METERS = 60.0
+
+/**
+ * Lot I : écart (Hausdorff symétrique) entre les tracés finaux des deux niveaux en deçà duquel (borne
+ * comprise) ils sont « quasiment identiques » : un seul est rendu, aucun choix n'est proposé.
+ */
+internal const val IDENTICAL_MAX_METERS = 15.0
 
 /**
  * Lot H (décision de Seb du 09/11) : un recalcul dont la géométrie fait moins de cette fraction de la
@@ -136,7 +207,7 @@ internal const val SHARE_TIE_POINTS = 1.0
 /**
  * Le meilleur des deux essais (décision 3) : la plus faible part droite ; à égalité à
  * [SHARE_TIE_POINTS] près, le moins de points d'appui ; à nombre égal, la plus faible part ; à part
- * égale, l'essai 1.
+ * égale, l'essai 1. Lot I : appliqué niveau par niveau.
  */
 internal fun preferredAttempt(first: RevecAttemptStats, second: RevecAttemptStats): RevecAttemptStats {
     val gap = second.straightSharePercent - first.straightSharePercent
@@ -146,9 +217,21 @@ internal fun preferredAttempt(first: RevecAttemptStats, second: RevecAttemptStat
 }
 
 /**
+ * Lot I : l'ordre dans lequel un essai zoome les niveaux : « Par les sentiers » d'abord, de sorte que
+ * ses appels soient exactement ceux du lot H ; « Au plus près » ensuite, servi par le cache de l'essai
+ * quand il demande une paire déjà routée.
+ */
+private val ZOOM_ORDER = listOf(RevecLevel.TRAILS, RevecLevel.CLOSE)
+
+/**
  * RIC-23 (lot G1) : la revectorisation. Appels séquentiels, un à la fois, dans l'ordre du parcours,
  * chacun borné à [MAX_RUNNING_SECONDS]. Le cycle de vie de [engine] (bind, unbind) appartient à
  * l'appelant.
+ *
+ * Lot I : deux niveaux ([RevecLevel]) dans la même série. Un essai fait ses appels de base une fois,
+ * puis, pour chaque niveau : acceptation à son seuil, zoom à deux passes à son seuil, fusion des
+ * lignes droites à son seuil, recalage, lignes droites. L'essai 2 n'est lancé qu'une fois, pour les
+ * niveaux dont l'essai 1 a produit une ligne droite ; la sélection entre essais se fait par niveau.
  */
 class Revectorizer(
     private val engine: RoutingEngine,
@@ -166,22 +249,40 @@ class Revectorizer(
         val start = timeSource.markNow()
         val context = TrackContext(points, cumulativeLengthsMeters(points), LocalProjection.centeredOn(points))
         return try {
-            val first = Attempt(context, 1, FIRST_TOLERANCE_METERS, onEvent).run()
-            val outcomes = if (first.stats.straightLegCount == 0) {
-                listOf(first)
-            } else {
-                listOf(first, Attempt(context, 2, SECOND_TOLERANCE_METERS, onEvent).run())
+            val levels = RevecLevel.entries
+            val first = Attempt(context, 1, FIRST_TOLERANCE_METERS, levels, onEvent).run()
+            val retried = levels.filter { first.levels.getValue(it).stats.straightLegCount > 0 }
+            val second = if (retried.isEmpty()) null else Attempt(context, 2, SECOND_TOLERANCE_METERS, retried, onEvent).run()
+            val callCount = first.calls + (second?.calls ?: 0)
+            val chosen = levels.associateWith { level ->
+                val one = first.levels.getValue(level)
+                val two = second?.levels?.get(level)
+                if (two == null || preferredAttempt(one.stats, two.stats) !== two.stats) one else two
             }
-            val chosen = outcomes.singleOrNull() ?: outcomes.first { it.stats === preferredAttempt(first.stats, outcomes[1].stats) }
+            val duration = start.elapsedNow()
+            val variants = levels.associateWith { level ->
+                val outcome = chosen.getValue(level)
+                RevecVariant(
+                    level = level,
+                    points = outcome.positions,
+                    legs = outcome.pieces.map { RevecLeg(it.mode, it.geometry) },
+                    summary = RevecSummary(
+                        chosenAttempt = outcome.stats.attempt,
+                        attempts = listOfNotNull(first.levels.getValue(level).stats, second?.levels?.get(level)?.stats),
+                        callCount = callCount,
+                        duration = duration,
+                    ),
+                )
+            }
+            val close = variants.getValue(RevecLevel.CLOSE)
+            val trails = variants.getValue(RevecLevel.TRAILS)
+            val gap = hausdorffMeters(close.geometry(), trails.geometry(), context.projection)
             RevecResult.Done(
-                points = chosen.positions,
-                legs = chosen.pieces.map { RevecLeg(it.mode, it.geometry) },
-                summary = RevecSummary(
-                    chosenAttempt = chosen.stats.attempt,
-                    attempts = outcomes.map { it.stats },
-                    callCount = outcomes.sumOf { it.stats.callCount },
-                    duration = start.elapsedNow(),
-                ),
+                variants = if (gap <= IDENTICAL_MAX_METERS) listOf(trails) else listOf(close, trails),
+                defaultLevel = RevecLevel.TRAILS,
+                identityGapMeters = gap,
+                callCount = callCount,
+                duration = duration,
             )
         } catch (abort: AbortSignal) {
             RevecResult.Aborted(abort.refusal)
@@ -192,7 +293,11 @@ class Revectorizer(
 
     private class Piece(val start: Int, val end: Int, val mode: LegMode, val geometry: List<TrackPoint>)
 
-    private class AttemptOutcome(val pieces: List<Piece>, val positions: List<RoutePoint>, val stats: RevecAttemptStats)
+    /** Le résultat d'un essai pour un niveau. */
+    private class LevelOutcome(val pieces: List<Piece>, val positions: List<RoutePoint>, val stats: RevecAttemptStats)
+
+    /** Un essai : un résultat par niveau traité, et ses appels réels à BRouter. */
+    private class AttemptOutcome(val levels: Map<RevecLevel, LevelOutcome>, val calls: Int)
 
     /** Un refus qui arrête tout ; jamais une [CancellationException]. */
     private class AbortSignal(val refusal: RoutingResult) : Exception() {
@@ -206,50 +311,85 @@ class Revectorizer(
         data object Failed : CallOutcome
     }
 
+    /**
+     * Un essai, Douglas-Peucker à [tolerance], pour les niveaux [levels]. Le cache des appels de zoom
+     * est celui de l'essai, par paire d'indices : un niveau qui demande une paire déjà routée par
+     * l'autre la reprend sans appel. Il ne traverse pas les essais : l'essai 2 refait ses appels,
+     * comme au lot H.
+     */
     private inner class Attempt(
         private val ctx: TrackContext,
         private val number: Int,
         private val tolerance: Double,
+        private val levels: List<RevecLevel>,
         private val onEvent: (RevecEvent) -> Unit,
     ) {
         private var calls = 0
         private var zoomCalls = 0
         private var zoomMax = 0
+        private val zoomCache = HashMap<Pair<Int, Int>, CallOutcome>()
+        private val usedCalls = HashMap<RevecLevel, Int>()
 
         suspend fun run(): AttemptOutcome {
             val mark = timeSource.markNow()
             onEvent(RevecEvent.AttemptStarted(number, tolerance))
             val anchors = douglasPeuckerIndices(ctx.points, tolerance, ctx.projection)
             val n = anchors.size - 1
-            val perLeg = arrayOfNulls<List<RevecPiece>>(n)
-            val divergent = ArrayList<Pair<Int, List<TrackPoint>>>()
-            // Phase 1 : un appel par tronçon de base.
+            // Phase 1 : un appel par tronçon de base, une seule fois pour tous les niveaux.
+            val base = ArrayList<CallOutcome>(n)
             for (k in 0 until n) {
                 onEvent(RevecEvent.BaseLeg(number, k + 1, n))
-                val a = anchors[k]
-                val b = anchors[k + 1]
-                when (val outcome = call(a, b)) {
-                    is CallOutcome.Routed ->
-                        if (outcome.deviation <= ACCEPT_THRESHOLD_METERS) {
-                            perLeg[k] = listOf(RevecPiece(a, b, outcome.points))
-                        } else {
-                            divergent += k to outcome.points
-                        }
-                    CallOutcome.Failed -> {
+                base += call(anchors[k], anchors[k + 1])
+            }
+            // Acceptation, niveau par niveau, à son seuil.
+            val perLeg = HashMap<RevecLevel, Array<List<RevecPiece>?>>()
+            val divergent = HashMap<RevecLevel, List<Pair<Int, List<TrackPoint>>>>()
+            for (level in levels) {
+                usedCalls[level] = n
+                val legs = arrayOfNulls<List<RevecPiece>>(n)
+                val diverging = ArrayList<Pair<Int, List<TrackPoint>>>()
+                for (k in 0 until n) {
+                    val a = anchors[k]
+                    val b = anchors[k + 1]
+                    when (val outcome = base[k]) {
+                        is CallOutcome.Routed ->
+                            if (outcome.deviation <= level.thresholdMeters) {
+                                legs[k] = listOf(RevecPiece(a, b, outcome.points))
+                            } else {
+                                diverging += k to outcome.points
+                            }
                         // Échec, quel qu'en soit le motif : ligne droite, sans zoom (décision 2).
-                        perLeg[k] = listOf(RevecPiece(a, b, null))
+                        CallOutcome.Failed -> legs[k] = listOf(RevecPiece(a, b, null))
                     }
                 }
+                perLeg[level] = legs
+                divergent[level] = diverging
             }
-            // Phase 2 : zoom ciblé sur les tronçons divergents ; les tronçons en échec ne zooment
-            // pas, ils ne comptent pas dans le maximum (lot G2).
-            zoomMax = ZOOM_CALLS_PER_LEG * divergent.size
+            // Phase 2 : zoom ciblé sur les tronçons divergents de chaque niveau ; les tronçons en échec
+            // ne zooment pas, ils ne comptent pas dans le maximum (lot G2). Lot I : le maximum et le
+            // compteur réunissent les deux niveaux.
+            zoomMax = ZOOM_CALLS_PER_LEG * divergent.values.sumOf { it.size }
             onEvent(RevecEvent.Refining(number, 0, zoomMax))
-            for ((k, recalc) in divergent) perLeg[k] = zoom(anchors[k], anchors[k + 1], recalc, pass = 1)
+            for (level in ZOOM_ORDER.filter { it in levels }) {
+                val legs = perLeg.getValue(level)
+                for ((k, recalc) in divergent.getValue(level)) legs[k] = zoom(level, anchors[k], anchors[k + 1], recalc, pass = 1)
+            }
 
             // Lot H : fusion des lignes droites consécutives, puis, depuis les positions recalées,
             // construction des lignes droites ; les statistiques viennent après.
-            val spans = mergeStraightPieces(perLeg.flatMap { it!! }, ctx.points, ctx.cumulative, ctx.projection)
+            val assembled = levels.associateWith { level -> assemble(level, perLeg.getValue(level)) }
+            val duration = mark.elapsedNow()
+            return AttemptOutcome(
+                levels = assembled.mapValues { (level, outcome) ->
+                    LevelOutcome(outcome.pieces, outcome.positions, outcome.stats.copy(callCount = usedCalls.getValue(level), duration = duration))
+                },
+                calls = calls,
+            )
+        }
+
+        /** Fusion, recalage, lignes droites et statistiques d'un niveau ; appels et durée posés par l'appelant. */
+        private suspend fun assemble(level: RevecLevel, perLeg: Array<List<RevecPiece>?>): LevelOutcome {
+            val spans = mergeStraightPieces(perLeg.flatMap { it!! }, ctx.points, ctx.cumulative, ctx.projection, level.thresholdMeters)
             val positions = recalibratedPositions(spans, ctx.points)
             val pieces = spans.map { span ->
                 span.routed?.let { Piece(span.start, span.end, LegMode.TRAILS, it) }
@@ -265,32 +405,41 @@ class Revectorizer(
                 // Trace de longueur nulle (tous points confondus) : rien n'est « en ligne droite » au sens de la part.
                 straightSharePercent = if (total > 0) straightLength / total * 100 else 0.0,
                 anchorCount = boundaries.size,
-                callCount = calls,
-                duration = mark.elapsedNow(),
+                callCount = 0,
+                duration = Duration.ZERO,
             )
-            return AttemptOutcome(pieces, boundaries.map { positions.getValue(it) }, stats)
+            return LevelOutcome(pieces, boundaries.map { positions.getValue(it) }, stats)
         }
 
         /**
-         * Passe [pass] (1 ou 2) du zoom de [a, b] face à [recalc] : localisation, découpe ; un morceau
-         * routé encore divergent est redécoupé en passe 2, et passe entier en ligne droite après.
+         * Passe [pass] (1 ou 2) du zoom de [a, b] face à [recalc], au seuil de [level] : localisation,
+         * découpe ; un morceau routé encore divergent est redécoupé en passe 2, et passe entier en
+         * ligne droite après.
          */
-        private suspend fun zoom(a: Int, b: Int, recalc: List<TrackPoint>, pass: Int): List<RevecPiece> {
+        private suspend fun zoom(level: RevecLevel, a: Int, b: Int, recalc: List<TrackPoint>, pass: Int): List<RevecPiece> {
+            val threshold = level.thresholdMeters
             val out = ArrayList<RevecPiece>()
-            for (span in divergenceSpans(ctx.points, a, b, recalc, ACCEPT_THRESHOLD_METERS, ctx.projection)) {
+            for (span in divergenceSpans(ctx.points, a, b, recalc, threshold, ctx.projection)) {
                 if (span.straight) {
                     out += RevecPiece(span.start, span.end, null)
                     continue
                 }
-                val outcome = call(span.start, span.end, zoom = true)
+                val outcome = zoomCall(level, span.start, span.end)
                 when {
                     outcome !is CallOutcome.Routed -> out += RevecPiece(span.start, span.end, null)
-                    outcome.deviation <= ACCEPT_THRESHOLD_METERS -> out += RevecPiece(span.start, span.end, outcome.points)
-                    pass == 1 -> out += zoom(span.start, span.end, outcome.points, pass = 2)
+                    outcome.deviation <= threshold -> out += RevecPiece(span.start, span.end, outcome.points)
+                    pass == 1 -> out += zoom(level, span.start, span.end, outcome.points, pass = 2)
                     else -> out += RevecPiece(span.start, span.end, null)
                 }
             }
             return out
+        }
+
+        /** Un appel de zoom pour [level], servi par le cache de l'essai quand la paire a déjà été routée. */
+        private suspend fun zoomCall(level: RevecLevel, a: Int, b: Int): CallOutcome {
+            usedCalls[level] = usedCalls.getValue(level) + 1
+            zoomCache[a to b]?.let { return it }
+            return call(a, b, zoom = true).also { zoomCache[a to b] = it }
         }
 
         /** Longueur d'origine (haversine, le long de la trace) du morceau [a, b]. */
