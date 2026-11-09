@@ -144,12 +144,6 @@ class RouteCreationViewModel internal constructor(
 
     private val revecBase = MutableStateFlow<RevecBase?>(null)
 
-    /**
-     * Lot I : vrai dès que le brouillon a été modifié une fois ([RouteDraftController.canUndo]) ; le
-     * sélecteur ne revient plus de la session d'écran, même après une annulation.
-     */
-    private var revecChoiceClosed = false
-
     /** L'entrée lue et le squelette du brouillon à l'ouverture, une fois chargés (mode modification). */
     private class EditBase(val entry: EditedEntry, val baseline: RouteSkeleton)
 
@@ -230,14 +224,6 @@ class RouteCreationViewModel internal constructor(
             }
         }
         editedBankedId?.let { id -> viewModelScope.launch { openEntry(id, alreadyRestored = restored) } }
-        if (revecMode) {
-            // Lot I : la première modification ferme le sélecteur pour toute la session d'écran.
-            viewModelScope.launch {
-                controller.canUndo.first { it }
-                revecChoiceClosed = true
-                revecBase.value?.let { revecBase.value = RevecBase(it.baseline, it.summary, it.origin, null) }
-            }
-        }
         // Lot I : restauré, seul le brouillon affiché revient (squelette, base de comparaison et bilan
         // de la variante affichée au moment de la mort) ; l'autre variante, jamais écrite dans le
         // handle, est perdue, et le sélecteur ne revient pas. Limite acceptée (09/11).
@@ -290,7 +276,7 @@ class RouteCreationViewModel internal constructor(
     fun selectRevecLevel(level: RevecLevel): Boolean {
         val base = revecBase.value ?: return false
         val choice = base.choice ?: return false
-        if (revecChoiceClosed || controller.canUndo.value || level == choice.shown) return false
+        if (controller.canUndo.value || level == choice.shown) return false
         val variant = choice.variants.firstOrNull { it.level == level } ?: return false
         if (!loadRevecVariant(variant)) return false
         revecBase.value = RevecBase(variant.toDraft().skeleton(), RevecSummaryLine.of(variant.summary), base.origin, RevecVariants(choice.variants, level))
@@ -316,8 +302,7 @@ class RouteCreationViewModel internal constructor(
         } catch (e: Exception) {
             null
         }
-        // Une modification faite pendant la lecture a déjà fermé le choix.
-        revecBase.value = RevecBase(baseline, summary, origin, choice.takeIf { !revecChoiceClosed })
+        revecBase.value = RevecBase(baseline, summary, origin, choice)
     }
 
     /** Lot G2, mode résultat : le nom proposé au dialogue de nommage, celui de la trace d'origine. */

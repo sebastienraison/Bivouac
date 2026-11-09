@@ -16,7 +16,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -138,12 +140,18 @@ internal fun RouteBottomBar(
                     Text(stringResource(R.string.common_cancel_button), color = MaterialTheme.colorScheme.inversePrimary)
                 }
             } else if (action != null) {
-                IconButton(onClick = action.onClick) {
+                FilledIconButton(
+                    onClick = action.onClick,
+                    modifier = Modifier.size(40.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.inversePrimary,
+                        contentColor = MaterialTheme.colorScheme.inverseSurface,
+                    ),
+                ) {
                     Icon(
                         action.icon,
                         contentDescription = stringResource(action.description),
-                        tint = MaterialTheme.colorScheme.inversePrimary,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }

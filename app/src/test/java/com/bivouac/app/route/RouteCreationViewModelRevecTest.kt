@@ -324,7 +324,7 @@ class RouteCreationViewModelRevecTest {
     }
 
     @Test
-    fun theFirstModificationRemovesTheSelectorForGoodEvenAfterUndo() {
+    fun theSelectorIsAbsentWhileModifiedAndComesBackAfterUndoingEverything() {
         val vm = vm(handle(), ImmediateRoutingEngine(), origin())
         vm.openRevecResult(twoLevels)
         idle()
@@ -332,15 +332,17 @@ class RouteCreationViewModelRevecTest {
         idle()
         assertTrue(vm.setLegMode(1, LegMode.TRAILS))
         idle()
-        assertNull(vm.state.value.revecChoice)
+        assertNull("modifié et non annulé : pas de choix", vm.state.value.revecChoice)
         assertFalse(vm.selectRevecLevel(RevecLevel.TRAILS))
         assertTrue(vm.undo())
         idle()
         assertFalse(vm.state.value.canUndo)
-        assertNull("le sélecteur ne revient pas", vm.state.value.revecChoice)
-        assertFalse(vm.selectRevecLevel(RevecLevel.TRAILS))
-        // On continue sur le niveau affiché à ce moment.
-        assertEquals(listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
+        assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.CLOSE), vm.state.value.revecChoice)
+        assertEquals(RevecSummaryLine(2, 100.0), vm.state.value.revecSummary)
+        assertTrue(vm.selectRevecLevel(RevecLevel.TRAILS))
+        idle()
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
+        assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.TRAILS), vm.state.value.revecChoice)
     }
 
     @Test

@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 
 /**
  * RIC-23 (lot J) : la bascule des deux niveaux dans la barre du bas. Logique pure de l'autre niveau, puis
- * Compose sous Robolectric : texte combiné et icône quand le choix existe, l'icône appelle la bascule,
+ * Compose sous Robolectric : texte combiné et icône quand le choix existe, le bouton rempli appelle la bascule,
  * sans choix ni libellé de niveau ni icône.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +42,7 @@ class RevecLevelBarTest {
     }
 
     @Test
-    fun barShowsLevelAndSummaryAndTheIconSwitches() {
+    fun barShowsLevelAndSummaryAndTheFilledButtonSwitches() {
         val switched = mutableListOf<RevecLevel>()
         rule.setContent {
             MaterialTheme {
