@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v30.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v31.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v30.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v31.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -814,4 +814,8 @@
     <!-- Création de parcours, mode résultat (RIC-23, lot I : deux niveaux) -->
     <string name="revec_level_close">Au plus près de la trace</string>
     <string name="revec_level_trails">Par les sentiers</string>
+
+    <!-- Création de parcours, mode résultat (RIC-23, lot J : bascule dans la barre) -->
+    <string name="revec_level_summary">%1$s · %2$s</string>
+    <string name="revec_level_swap_description">Changer de niveau</string>
 </resources>
