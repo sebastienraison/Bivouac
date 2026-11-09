@@ -73,7 +73,7 @@ private const val HIGHLIGHT_WIDTH_DP = 16f
 private const val FAILED_LEG_WIDTH_DP = 2f
 
 // Lot G2 : la trace d'origine, sous les tronçons du mode résultat : trait fin et neutre.
-private const val ORIGIN_TRACK_WIDTH_DP = 2f
+private const val ORIGIN_TRACK_WIDTH_DP = 4f
 
 /**
  * RIC-23 (lot D3) : les polylines des tronçons en calcul actuellement sur la carte, dans l'ordre. Vidée
@@ -349,7 +349,7 @@ private fun renderRoute(
     // d'événements, ajouté en dernier, reçoit tous les touchers).
     if (originTrack.size >= 2) {
         val origin = originTrack.map { GeoPoint(it.latitude, it.longitude) }
-        mapView.overlays.add(trackPolyline(mapView, origin, R.color.marker_tail_neutral, ORIGIN_TRACK_WIDTH_DP, dashed = false))
+        mapView.overlays.add(trackPolyline(mapView, origin, R.color.route_origin_track, ORIGIN_TRACK_WIDTH_DP, dashed = false))
     }
 
     draft.legs.forEachIndexed { i, leg ->

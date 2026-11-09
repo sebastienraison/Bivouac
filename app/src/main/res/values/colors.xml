@@ -15,4 +15,7 @@
     <color name="marker_photo">#6A4C93</color>
     <!-- RIC-23 : surlignage du tronçon dont le menu est ouvert (maquette creation-parcours : #A85A1E à 45 %). -->
     <color name="route_leg_highlight">#73A85A1E</color>
+    <!-- RIC-23 (lot G2, recette du 09/11) : trace d'origine sous un parcours revectorisé. Orange pâle à 60 %,
+         distinct du gris des tronçons en échec, du fond de carte et de l'orange saturé des bivouacs. -->
+    <color name="route_origin_track">#99FFB74D</color>
 </resources>
