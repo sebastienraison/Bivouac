@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v31.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v32.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v31.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v32.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -705,19 +705,15 @@
     <string name="route_create_button">Créer un parcours</string>
     <string name="route_create_title">Nouveau parcours</string>
     <plurals name="route_create_stats">
-        <item quantity="one">%1$s km · D+ %2$s m · %3$d point</item>
-        <item quantity="many">%1$s km · D+ %2$s m · %3$d points</item>
-        <item quantity="other">%1$s km · D+ %2$s m · %3$d points</item>
+        <item quantity="one">%1$d point</item>
+        <item quantity="many">%1$d points</item>
+        <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="route_create_stats_loop">%1$s km · D+ %2$s m · boucle</string>
+    <string name="route_create_stats_loop">%1$d points · boucle</string>
     <string name="route_create_undo_description">Annuler la dernière action</string>
     <string name="route_create_quit_description">Quitter la création</string>
-    <string name="route_create_finish_button">Parcours terminé</string>
     <string name="route_create_hint">Appui court : point suivant. Appui long : modifier un point ou un tronçon.</string>
     <string name="route_save_dialog_title">Enregistrer le parcours</string>
-    <string name="route_quit_dialog_title">Abandonner le parcours ?</string>
-    <string name="route_quit_dialog_body">Les points posés seront perdus.</string>
-    <string name="route_quit_dialog_confirm">Abandonner</string>
     <string name="route_segment_title">Tronçon %1$d</string>
     <string name="route_segment_straight_title">Tronçon %1$d · ligne droite</string>
     <string name="route_segment_stats">%1$s km · D+ %2$s m · D- %3$s m</string>
@@ -765,8 +761,6 @@
         <item quantity="other">Les %1$d autres bivouacs sont replacés sur le tracé, au plus près.</item>
     </plurals>
     <string name="route_edit_back_to_route">Revenir au tracé</string>
-    <string name="route_edit_quit_dialog_title">Abandonner les modifications ?</string>
-    <string name="route_edit_quit_dialog_body">Le parcours enregistré reste tel qu\'il était.</string>
 
     <!-- Navigation et commun -->
     <string name="common_save_failed_title">Enregistrement impossible</string>
@@ -803,19 +797,10 @@
     <string name="revec_progress_trial">Essai %1$d</string>
     <string name="revec_progress_leg">Tronçon %1$d / %2$d</string>
     <string name="revec_progress_refine">Affinage %1$d / %2$d</string>
-    <plurals name="revec_result_summary">
-        <item quantity="one">%1$d tronçon en ligne droite, %2$s %% de la longueur</item>
-        <item quantity="many">%1$d tronçons en ligne droite, %2$s %% de la longueur</item>
-        <item quantity="other">%1$d tronçons en ligne droite, %2$s %% de la longueur</item>
-    </plurals>
-    <string name="revec_result_none">Toute la trace suit des sentiers connus</string>
     <string name="revec_failed_body">Le calcul par les sentiers n\'a pas abouti. La trace reste telle quelle.</string>
 
     <!-- Création de parcours, mode résultat (RIC-23, lot I : deux niveaux) -->
-    <string name="revec_level_close">Au plus près de la trace</string>
-    <string name="revec_level_trails">Par les sentiers</string>
-
-    <!-- Création de parcours, mode résultat (RIC-23, lot J : bascule dans la barre) -->
-    <string name="revec_level_summary">%1$s · %2$s</string>
-    <string name="revec_level_swap_description">Changer de niveau</string>
+    <string name="revec_level_prompt">Suivre au mieux :</string>
+    <string name="revec_level_close">Trace</string>
+    <string name="revec_level_trails">Sentiers</string>
 </resources>

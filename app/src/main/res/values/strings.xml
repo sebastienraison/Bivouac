@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v31.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v32.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v31.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v32.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -671,18 +671,14 @@
     <string name="route_create_button">Create a route</string>
     <string name="route_create_title">New route</string>
     <plurals name="route_create_stats">
-        <item quantity="one">%1$s km · +%2$s m · %3$d point</item>
-        <item quantity="other">%1$s km · +%2$s m · %3$d points</item>
+        <item quantity="one">%1$d point</item>
+        <item quantity="other">%1$d points</item>
     </plurals>
-    <string name="route_create_stats_loop">%1$s km · +%2$s m · loop</string>
+    <string name="route_create_stats_loop">%1$d points · loop</string>
     <string name="route_create_undo_description">Undo the last action</string>
     <string name="route_create_quit_description">Leave route creation</string>
-    <string name="route_create_finish_button">Route done</string>
     <string name="route_create_hint">Tap: next point. Long press: edit a point or a section.</string>
     <string name="route_save_dialog_title">Save the route</string>
-    <string name="route_quit_dialog_title">Discard the route?</string>
-    <string name="route_quit_dialog_body">The placed points will be lost.</string>
-    <string name="route_quit_dialog_confirm">Discard</string>
     <string name="route_segment_title">Section %1$d</string>
     <string name="route_segment_straight_title">Section %1$d · straight line</string>
     <string name="route_segment_stats">%1$s km · +%2$s m · -%3$s m</string>
@@ -727,8 +723,6 @@
         <item quantity="other">The %1$d other bivouacs are moved onto the route, as close as possible.</item>
     </plurals>
     <string name="route_edit_back_to_route">Back to the route</string>
-    <string name="route_edit_quit_dialog_title">Discard the changes?</string>
-    <string name="route_edit_quit_dialog_body">The saved route stays as it was.</string>
 
     <!-- Navigation et commun -->
     <string name="common_save_failed_title">Save failed</string>
@@ -764,18 +758,10 @@
     <string name="revec_progress_trial">Attempt %1$d</string>
     <string name="revec_progress_leg">Section %1$d / %2$d</string>
     <string name="revec_progress_refine">Refinement %1$d / %2$d</string>
-    <plurals name="revec_result_summary">
-        <item quantity="one">%1$d straight section, %2$s%% of the length</item>
-        <item quantity="other">%1$d straight sections, %2$s%% of the length</item>
-    </plurals>
-    <string name="revec_result_none">The whole track follows known trails</string>
     <string name="revec_failed_body">Routing did not complete. The track is unchanged.</string>
 
     <!-- Création de parcours, mode résultat (RIC-23, lot I : deux niveaux) -->
-    <string name="revec_level_close">Closest to the track</string>
-    <string name="revec_level_trails">Along trails</string>
-
-    <!-- Création de parcours, mode résultat (RIC-23, lot J : bascule dans la barre) -->
-    <string name="revec_level_summary">%1$s · %2$s</string>
-    <string name="revec_level_swap_description">Switch level</string>
+    <string name="revec_level_prompt">Stick to:</string>
+    <string name="revec_level_close">Track</string>
+    <string name="revec_level_trails">Trails</string>
 </resources>
