@@ -255,4 +255,129 @@ class RouteCreationViewModelRevecTest {
         }
         assertFalse("la modification d'une entrée l'emporte", vm(both, ImmediateRoutingEngine(), origin()).revecMode)
     }
+
+    // --- Lot I : deux niveaux, le sélecteur ---
+
+    // « Au plus près » : les deux tronçons en ligne droite.
+    private val close = RevecVariant(
+        level = RevecLevel.CLOSE,
+        points = listOf(A, B, C),
+        legs = listOf(RevecLeg(LegMode.STRAIGHT, listOf(tp(45.0, 6.0, null), tp(45.01, 6.0, null))), RevecLeg(LegMode.STRAIGHT, bc)),
+        summary = RevecSummary(
+            chosenAttempt = 2,
+            attempts = listOf(RevecAttemptStats(1, 50.0, 2, 100.0, 3, 4, Duration.ZERO), RevecAttemptStats(2, 25.0, 2, 100.0, 3, 4, Duration.ZERO)),
+            callCount = 6,
+            duration = Duration.ZERO,
+        ),
+    )
+
+    private val twoLevels = RevecResult.Done(listOf(close, trails), RevecLevel.TRAILS, identityGapMeters = 42.0, callCount = 6, duration = Duration.ZERO)
+
+    @Test
+    fun twoVariantsOpenOnTrailsWithTheSelector() {
+        val engine = ImmediateRoutingEngine()
+        val vm = vm(handle(), engine, origin())
+        vm.openRevecResult(twoLevels)
+        idle()
+        val s = vm.state.value
+        assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.TRAILS), s.revecChoice)
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), s.draft.legs.map { it.mode })
+        assertEquals(RevecSummaryLine(1, 41.6), s.revecSummary)
+        assertFalse("déjà affiché", vm.selectRevecLevel(RevecLevel.TRAILS))
+        assertEquals(0, engine.calls)
+    }
+
+    @Test
+    fun switchingReloadsTheOtherDraftAndItsSummaryWithoutAnyCall() {
+        val engine = ImmediateRoutingEngine()
+        val vm = vm(handle(), engine, origin())
+        vm.openRevecResult(twoLevels)
+        idle()
+        assertTrue(vm.selectRevecLevel(RevecLevel.CLOSE))
+        idle()
+        val s = vm.state.value
+        assertEquals(listOf(A, B, C), s.draft.points)
+        assertEquals(listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), s.draft.legs.map { it.mode })
+        assertTrue(s.draft.isComplete)
+        assertFalse("pile d'annulation vide", s.canUndo)
+        assertFalse("comparé à la variante affichée : pas modifié", s.edit!!.modified)
+        assertEquals(RevecSummaryLine(2, 100.0), s.revecSummary)
+        assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.CLOSE), s.revecChoice)
+        assertEquals("trace d'origine gardée", originTrack.points, s.originTrack)
+        assertEquals("bivouacs gardés", listOf(originTrack.points[1]), s.edit!!.bivouacs)
+        assertEquals("aucun appel à BRouter", 0, engine.calls)
+        // Et retour.
+        assertTrue(vm.selectRevecLevel(RevecLevel.TRAILS))
+        idle()
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
+        assertEquals(RevecSummaryLine(1, 41.6), vm.state.value.revecSummary)
+        assertEquals(0, engine.calls)
+    }
+
+    @Test
+    fun aSingleVariantHasNoSelector() {
+        val vm = vm(handle(), ImmediateRoutingEngine(), origin())
+        vm.openRevecResult(result)
+        idle()
+        assertNull(vm.state.value.revecChoice)
+        assertFalse(vm.selectRevecLevel(RevecLevel.CLOSE))
+    }
+
+    @Test
+    fun theFirstModificationRemovesTheSelectorForGoodEvenAfterUndo() {
+        val vm = vm(handle(), ImmediateRoutingEngine(), origin())
+        vm.openRevecResult(twoLevels)
+        idle()
+        assertTrue(vm.selectRevecLevel(RevecLevel.CLOSE))
+        idle()
+        assertTrue(vm.setLegMode(1, LegMode.TRAILS))
+        idle()
+        assertNull(vm.state.value.revecChoice)
+        assertFalse(vm.selectRevecLevel(RevecLevel.TRAILS))
+        assertTrue(vm.undo())
+        idle()
+        assertFalse(vm.state.value.canUndo)
+        assertNull("le sélecteur ne revient pas", vm.state.value.revecChoice)
+        assertFalse(vm.selectRevecLevel(RevecLevel.TRAILS))
+        // On continue sur le niveau affiché à ce moment.
+        assertEquals(listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
+    }
+
+    @Test
+    fun savingSavesTheShownLevel() {
+        // Sans bivouac : la ligne droite A-B n'a pas de sommet près de celui de la trace d'origine.
+        val vm = vm(handle(), ImmediateRoutingEngine(), origin(emptyList()))
+        vm.openRevecResult(twoLevels)
+        idle()
+        assertTrue(vm.selectRevecLevel(RevecLevel.CLOSE))
+        idle()
+        val decision = vm.decideRevecSave("Au plus près")
+        assertTrue(decision is EditSaveDecision.Write)
+        val track = (decision as EditSaveDecision.Write).plan.track
+        val saved = RouteDraft.fromHikeTrack(track)!!
+        assertEquals(listOf(A, B, C), saved.points)
+        assertEquals(listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), saved.legs.map { it.mode })
+    }
+
+    @Test
+    fun afterProcessDeathOnlyTheShownDraftComesBackWithoutSelector() {
+        val h = handle()
+        val first = vm(h, ImmediateRoutingEngine(), origin())
+        first.openRevecResult(twoLevels)
+        idle()
+        assertTrue(first.selectRevecLevel(RevecLevel.CLOSE))
+        idle()
+
+        val engine = ImmediateRoutingEngine()
+        val restored = vm(h, engine, origin())
+        idle()
+        val s = restored.state.value
+        assertFalse(restored.awaitsRevecResult)
+        assertEquals("le niveau affiché à la mort", listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), s.draft.legs.map { it.mode })
+        assertEquals(RevecSummaryLine(2, 100.0), s.revecSummary)
+        assertFalse("base de comparaison : la variante affichée", s.edit!!.modified)
+        assertNull("l'autre variante est perdue, pas de sélecteur", s.revecChoice)
+        assertFalse(restored.selectRevecLevel(RevecLevel.TRAILS))
+        assertEquals("deux tronçons droits : aucun appel", 0, engine.calls)
+    }
 }

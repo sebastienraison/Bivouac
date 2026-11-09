@@ -18,6 +18,9 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.route.revec.RevecLevel
 import com.bivouac.app.route.revec.RevecSummaryLine
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
@@ -142,6 +146,43 @@ internal fun revecSummaryText(summary: RevecSummaryLine): String = when (val mes
     RevecSummaryMessage.None -> stringResource(R.string.revec_result_none)
     is RevecSummaryMessage.Straight ->
         pluralStringResource(R.plurals.revec_result_summary, message.count, message.count, formatGroupedInt(message.sharePercent))
+}
+
+/** Lot I : le libellé d'un niveau de revectorisation au sélecteur. */
+@StringRes
+internal fun RevecLevel.labelRes(): Int = when (this) {
+    RevecLevel.CLOSE -> R.string.revec_level_close
+    RevecLevel.TRAILS -> R.string.revec_level_trails
+}
+
+/**
+ * Lot I : le contrôle à deux positions du mode résultat, au-dessus de la barre du bas : un segment par
+ * niveau de [levels], [shown] sélectionné. Toucher l'autre segment appelle [onSelect].
+ */
+@Composable
+internal fun RevecLevelSelector(
+    levels: List<RevecLevel>,
+    shown: RevecLevel,
+    onSelect: (RevecLevel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 3.dp,
+    ) {
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+            levels.forEachIndexed { index, level ->
+                SegmentedButton(
+                    selected = level == shown,
+                    onClick = { if (level != shown) onSelect(level) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = levels.size),
+                    label = { Text(stringResource(level.labelRes())) },
+                )
+            }
+        }
+    }
 }
 
 /** Icône du bandeau d'un mode. */

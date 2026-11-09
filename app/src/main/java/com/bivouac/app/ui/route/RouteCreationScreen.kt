@@ -71,6 +71,10 @@ import com.bivouac.app.ui.map.MapLayer
  * consommée une fois). Il se comporte comme la modification (titre, « Enregistrer », abandon), avec
  * la trace d'origine en gris et un bilan dans la barre du bas ; « Enregistrer » passe par le dialogue
  * de nommage, prérempli, puis [onRouteDone] crée une NOUVELLE entrée de la banque, bivouacs replacés.
+ *
+ * Lot I : quand le résultat porte deux niveaux, un sélecteur au-dessus de la barre du bas bascule de
+ * l'un à l'autre tant que le brouillon n'a pas été modifié ; « Enregistrer » enregistre le niveau
+ * affiché. Après la mort du processus, seul le brouillon affiché revient, sans sélecteur.
  */
 @Composable
 fun RouteCreationScreen(
@@ -345,6 +349,18 @@ fun RouteCreationScreen(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.End,
         ) {
+            // Lot I : deux variantes, brouillon pas encore modifié : le sélecteur des niveaux, au-dessus
+            // de la barre du bas, hors des modes déplacer et insérer. Basculer recharge le brouillon de
+            // l'autre variante et réaffiche le bilan.
+            val choice = state.revecChoice
+            if (choice != null && mode == RouteEditMode.None) {
+                RevecLevelSelector(
+                    levels = choice.levels,
+                    shown = choice.shown,
+                    onSelect = { level -> if (viewModel.selectRevecLevel(level)) revecSummaryDismissed = false },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             // Un mode remplace l'aide. L'aide parle d'appui court qui pose un point : sans objet sur une boucle fermée (Q46).
             when (val m = mode) {
                 is RouteEditMode.Insert -> RouteBottomBar(
