@@ -804,9 +804,9 @@
     <string name="revec_progress_leg">Tronçon %1$d / %2$d</string>
     <string name="revec_progress_refine">Affinage %1$d / %2$d</string>
     <plurals name="revec_result_summary">
-        <item quantity="one">%1$d tronçon en ligne droite, %2$s %%%% de la longueur</item>
-        <item quantity="many">%1$d tronçons en ligne droite, %2$s %%%% de la longueur</item>
-        <item quantity="other">%1$d tronçons en ligne droite, %2$s %%%% de la longueur</item>
+        <item quantity="one">%1$d tronçon en ligne droite, %2$s %% de la longueur</item>
+        <item quantity="many">%1$d tronçons en ligne droite, %2$s %% de la longueur</item>
+        <item quantity="other">%1$d tronçons en ligne droite, %2$s %% de la longueur</item>
     </plurals>
     <string name="revec_result_none">Toute la trace suit des sentiers connus</string>
     <string name="revec_failed_body">Le calcul par les sentiers n\'a pas abouti. La trace reste telle quelle.</string>
