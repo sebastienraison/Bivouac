@@ -73,6 +73,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -249,6 +250,9 @@ fun GpxImportScreen(
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val bankOpenError by viewModel.bankOpenError.collectAsStateWithLifecycle()
     val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
+    val elevationEstimateOffer by viewModel.elevationEstimateOffer.collectAsStateWithLifecycle()
+    val elevationEstimating by viewModel.elevationEstimating.collectAsStateWithLifecycle()
+    val elevationEstimateFailed by viewModel.elevationEstimateFailed.collectAsStateWithLifecycle()
 
     val selectedLayer by viewModel.selectedLayer.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
@@ -561,6 +565,7 @@ fun GpxImportScreen(
                 isBanked = currentBankedId != null,
                 hasRouteAnchors = loaded.track.anchors != null,
                 onEditRouteClick = { viewModel.requestEditOpenRoute(onEditOpenRouteClick) },
+                onEstimateElevationClick = viewModel::estimateElevation,
                 onCloseClick = viewModel::requestClose,
                 onSaveClick = viewModel::requestSave,
                 onRenameClick = viewModel::requestRename,
@@ -577,7 +582,7 @@ fun GpxImportScreen(
                     // RIC-23 (lot D2) : l'écriture du fichier se fait ici, dans le gestionnaire de
                     // toucher : un échec affiche le message commun, aucune autre app ne s'ouvre.
                     runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX d'un jour") { // i18n-ok : message de journal, jamais affiché
-                        GpxExporter.openIntent(context, segment.points, dayName)
+                        GpxExporter.openIntent(context, segment.points, dayName, elevationEstimated = loaded.track.elevationEstimated)
                     }.fold(
                         onSuccess = { intent -> context.startActivity(intent) },
                         onFailure = viewModel::reportWriteFailure,
@@ -586,7 +591,7 @@ fun GpxImportScreen(
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
                     runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") { // i18n-ok : message de journal, jamais affiché
-                        GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors)
+                        GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors, loaded.track.elevationEstimated)
                     }.fold(
                         onSuccess = { intent -> context.startActivity(intent) },
                         onFailure = viewModel::reportWriteFailure,
@@ -702,6 +707,48 @@ fun GpxImportScreen(
     // RIC-23 (lot D2) : message commun d'un échec d'écriture demandée (enregistrer, dupliquer,
     // renommer, modifier un parcours, export GPX).
     writeFailure?.let { failure -> WriteFailureDialog(failure, onDismiss = viewModel::dismissWriteFailure) }
+
+    // RIC-23 (lot F2) : la proposition d'estimer l'altitude d'une trace importée sans altitude.
+    // Fermer par l'extérieur ou par le retour système vaut refus (une seule proposition par chargement).
+    if (elevationEstimateOffer) {
+        AlertDialog(
+            onDismissRequest = viewModel::declineElevationEstimate,
+            title = { Text(stringResource(R.string.planif_elevation_estimate_dialog_title)) },
+            text = { Text(stringResource(R.string.planif_elevation_estimate_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::estimateElevation) {
+                    Text(stringResource(R.string.planif_elevation_estimate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::declineElevationEstimate) {
+                    Text(stringResource(R.string.planif_elevation_estimate_decline))
+                }
+            },
+        )
+    }
+
+    // Pendant le calcul (le téléchargement des tuiles peut durer) : un voile modal avec un indicateur
+    // indéterminé, sans texte (aucune chaîne de plus que l'inventaire v28). Le retour système
+    // l'interrompt : rien ne s'applique.
+    if (elevationEstimating) {
+        Dialog(onDismissRequest = viewModel::cancelElevationEstimate) {
+            CircularProgressIndicator()
+        }
+    }
+
+    // Même registre que l'échec d'ouverture d'une trace de la banque (bankOpenError ci-dessous) :
+    // popup titre + message + « OK ». Le titre est celui de la proposition (pas de chaîne de plus).
+    if (elevationEstimateFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissElevationEstimateFailure,
+            title = { Text(stringResource(R.string.planif_elevation_estimate_dialog_title)) },
+            text = { Text(stringResource(R.string.planif_elevation_estimate_failed)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissElevationEstimateFailure) { Text(stringResource(R.string.common_ok_button)) }
+            },
+        )
+    }
 
     // RIC-127 (suite) : popup plutôt qu'écran plein : voir la kdoc de bankOpenError.
     bankOpenError?.let { message ->

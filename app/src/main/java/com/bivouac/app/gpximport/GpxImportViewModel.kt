@@ -7,10 +7,15 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bivouac.app.BuildConfig
 import com.bivouac.app.R
 import com.bivouac.app.data.db.BankedTrackEntity
 import com.bivouac.app.data.db.BankedTrackRepository
 import com.bivouac.app.data.db.SavedTrackRepository
+import com.bivouac.app.data.elevation.CopernicusGlo30
+import com.bivouac.app.data.elevation.ElevationModel
+import com.bivouac.app.data.elevation.HttpRangeFetcher
+import com.bivouac.app.data.gpx.ElevationAvailability
 import com.bivouac.app.data.gpx.GpxParser
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
@@ -32,11 +37,13 @@ import com.bivouac.app.ui.map.MapLayer
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -66,7 +73,20 @@ sealed interface DeleteTarget {
     data class FromList(override val id: String, override val name: String) : DeleteTarget
 }
 
-class GpxImportViewModel(application: Application) : AndroidViewModel(application) {
+/**
+ * [elevationModel] (RIC-23, lot F2) : le modèle de terrain de l'estimation d'altitude, une seule
+ * instance par ViewModel ; le constructeur public (celui de la fabrique par défaut de `viewModel()`)
+ * construit celui de la création de parcours, l'autre sert aux tests, avec un faux modèle.
+ */
+class GpxImportViewModel internal constructor(
+    application: Application,
+    private val elevationModel: ElevationModel,
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application,
+        CopernicusGlo30(application.cacheDir, HttpRangeFetcher(HttpRangeFetcher.userAgent(BuildConfig.VERSION_NAME))),
+    )
 
     private companion object {
         const val TAG = "GpxImportViewModel"
@@ -185,6 +205,96 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     /** Pour les écritures faites par l'écran lui-même (export GPX) : même message, même dialogue. */
     fun reportWriteFailure(error: Throwable) {
         _writeFailure.value = WriteFailure.of(error)
+    }
+
+    // --- RIC-23 (lot F2) : altitude estimée par le modèle de terrain ---
+
+    private val _elevationEstimateOffer = MutableStateFlow(false)
+
+    /** La proposition faite à l'import d'une trace sans altitude : vrai tant que le dialogue attend la réponse. */
+    val elevationEstimateOffer: StateFlow<Boolean> = _elevationEstimateOffer.asStateFlow()
+
+    private val _elevationEstimating = MutableStateFlow(false)
+
+    /** Une estimation est en cours (téléchargement des tuiles) : l'écran le montre. */
+    val elevationEstimating: StateFlow<Boolean> = _elevationEstimating.asStateFlow()
+
+    private val _elevationEstimateFailed = MutableStateFlow(false)
+
+    /** Le modèle n'a pas pu répondre : la trace est restée telle quelle ; l'écran le dit. */
+    val elevationEstimateFailed: StateFlow<Boolean> = _elevationEstimateFailed.asStateFlow()
+
+    private var estimationJob: Job? = null
+
+    /** Refus de la proposition (bouton, fermeture par l'extérieur ou retour système). */
+    fun declineElevationEstimate() {
+        _elevationEstimateOffer.value = false
+    }
+
+    fun dismissElevationEstimateFailure() {
+        _elevationEstimateFailed.value = false
+    }
+
+    /** L'utilisateur interrompt l'estimation en cours : rien ne s'applique, aucun message. */
+    fun cancelElevationEstimate() {
+        estimationJob?.cancel()
+    }
+
+    /**
+     * Estime l'altitude de la trace ouverte (bouton de la proposition, ou entrée du menu ⋮), voir
+     * [estimateTrackElevation]. Le réglage non libre est relu à cet instant. Échec (un seul point sans
+     * réponse) : la trace ne change pas, [elevationEstimateFailed] passe à vrai. Succès : trace
+     * recopiée (altitudes, marqueur), statistiques et segments recalculés, session persistée ; si la
+     * trace est une entrée de la banque SANS modification en attente, l'entrée est réécrite (une
+     * modification en attente resterait sinon enregistrée à l'insu de l'utilisateur : la trace reste
+     * alors « non enregistrée »). Le résultat n'est appliqué que si la trace ouverte est encore celle
+     * du départ ; l'abandon du ViewModel (écran quitté) interrompt tout.
+     */
+    fun estimateElevation() {
+        val start = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (estimationJob?.isActive == true) return
+        _elevationEstimateOffer.value = false
+        _elevationEstimating.value = true
+        estimationJob = viewModelScope.launch {
+            try {
+                val estimate = withContext(Dispatchers.IO) {
+                    estimateTrackElevation(start.track, elevationModel) { !settingsPreferences.nonFreeFeaturesDisabled.first() }
+                }
+                when (estimate) {
+                    ElevationEstimate.Disabled -> Unit
+                    ElevationEstimate.Unavailable -> _elevationEstimateFailed.value = true
+                    is ElevationEstimate.Done -> {
+                        val stats = withContext(Dispatchers.Default) { computeTotalStats(estimate.track.points, _bivouacPoints.value) }
+                        applyEstimatedElevation(start, estimate.track, stats)
+                    }
+                }
+            } finally {
+                _elevationEstimating.value = false
+            }
+        }
+    }
+
+    private suspend fun applyEstimatedElevation(start: GpxImportUiState.Loaded, track: HikeTrack, stats: TrackStats) {
+        // Une autre trace (ou plus aucune) à l'écran depuis le départ : le résultat ne la concerne pas.
+        val current = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (current.track.points !== start.track.points) return
+        val bankedId = _currentBankedId.value
+        val points = _bivouacPoints.value
+        val rewriteEntry = bankedId != null && !_dirty.value
+        if (rewriteEntry) {
+            val name = _bankedTraces.value.firstOrNull { it.id == bankedId }?.name ?: track.name ?: ""
+            val saved = runWriting(TAG, "Échec de la réécriture d'une trace de la banque après l'estimation d'altitude") { // i18n-ok : message de journal, jamais affiché
+                withContext(Dispatchers.IO) { bankRepository.save(bankedId, name, track, points, stats) }
+            }
+            saved.exceptionOrNull()?.let {
+                // Écriture sûre : l'entrée est intacte ; la trace ouverte reste telle quelle.
+                _writeFailure.value = WriteFailure.of(it)
+                return
+            }
+        }
+        _uiState.value = current.copy(track = track, stats = stats)
+        persistCurrentStateNow()
+        if (rewriteEntry) refreshBankedTraces()
     }
 
     init {
@@ -510,6 +620,8 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun performClose() {
+        estimationJob?.cancel()
+        _elevationEstimateOffer.value = false
         _uiState.value = GpxImportUiState.Idle
         _bivouacPoints.value = emptyList()
         _currentBankedId.value = null
@@ -624,7 +736,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
      * loadDuplicate(), ne peut jamais écraser une trace en cours d'édition : d'où le verrou pris
      * AVANT de rien remettre à zéro.
      */
-    fun importGpx(resolver: ContentResolver, uri: Uri) = loadNewTrack(saveAs = null) {
+    fun importGpx(resolver: ContentResolver, uri: Uri) = loadNewTrack(saveAs = null, origin = TrackLoadOrigin.IMPORTED_FILE) {
         resolver.openInputStream(uri)?.use { GpxParser.parse(it) }
             // i18n-ok : message d'exception technique, attrapé plus bas dans loadNewTrack et
             // remplacé à l'écran par journal_error_track_unreadable. Il ne remonte qu'au logcat,
@@ -641,14 +753,15 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
      * importGpx (question ouverte au rapport du lot A).
      */
     fun openCreatedRoute(track: HikeTrack, name: String) =
-        loadNewTrack(saveAs = normalizedTrackName(name)) { track }
+        loadNewTrack(saveAs = normalizedTrackName(name), origin = TrackLoadOrigin.CREATED_ROUTE) { track }
 
     /**
      * Corps commun d'[importGpx] et d'[openCreatedRoute]. [read] s'exécute hors du fil principal ;
      * [saveAs] non nul enregistre aussitôt la trace chargée en banque sous ce nom, dans la même
-     * coroutine, avant de relâcher le verrou.
+     * coroutine, avant de relâcher le verrou. [origin] (lot F2) décide de la proposition d'estimation
+     * d'altitude, voir [shouldOfferElevationEstimate].
      */
-    private fun loadNewTrack(saveAs: String?, read: () -> HikeTrack) {
+    private fun loadNewTrack(saveAs: String?, origin: TrackLoadOrigin, read: () -> HikeTrack) {
         if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
             _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
             return
@@ -657,6 +770,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _bivouacPoints.value = emptyList()
         _currentBankedId.value = null
         _dirty.value = false
+        _elevationEstimateOffer.value = false
         viewModelScope.launch {
             try {
                 val result = runCatching {
@@ -677,6 +791,15 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
                 persistCurrentStateNow()
                 val loaded = _uiState.value as? GpxImportUiState.Loaded
                 if (saveAs != null && loaded != null) writeToBank(loaded, _bivouacPoints.value, saveAs, thenClose = false)
+                // Lot F2 : une seule proposition par chargement ; le réglage est lu à cet instant.
+                if (loaded != null && shouldOfferElevationEstimate(
+                        ElevationAvailability.of(loaded.track.points),
+                        settingsPreferences.nonFreeFeaturesDisabled.first(),
+                        origin,
+                    )
+                ) {
+                    _elevationEstimateOffer.value = true
+                }
             } finally {
                 ExclusiveOperations.finish(ExclusiveOperation.PLANIFICATION_IMPORT)
             }
