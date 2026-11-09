@@ -114,6 +114,8 @@ object GpxParser {
         // RIC-23 : les marques Bivouac (points d'appui) se lisent sur le texte brut, avant la purge
         // ci-dessous qui retire tous les <extensions> pour jpx.
         val anchorMarks = BivouacGpx.readAnchorMarks(rawXml)
+        // Lot F2 : de même, le marqueur « altitudes Copernicus » de <metadata>.
+        val elevationEstimated = BivouacGpx.readElevationEstimated(rawXml)
         val cleanedXml = stripExtensionsBlocks(rawXml)
         val gpx = GPX.Reader.of(GPX.Reader.Mode.LENIENT).read(cleanedXml.byteInputStream(Charsets.UTF_8))
 
@@ -136,6 +138,6 @@ object GpxParser {
 
         val name = gpx.tracks().findFirst().orNull()?.name?.orNull()?.let(::decodeEntities)
 
-        return HikeTrack(name = name, points = points, anchors = BivouacGpx.anchorsOn(anchorMarks, points))
+        return HikeTrack(name = name, points = points, anchors = BivouacGpx.anchorsOn(anchorMarks, points), elevationEstimated = elevationEstimated)
     }
 }

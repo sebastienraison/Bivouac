@@ -95,7 +95,11 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
                 next = legs.getOrNull(i)?.mode?.toAnchorNext(),
             )
         }
-        return HikeTrack(name = name, points = assembly.points, anchors = anchors)
+        // Lot F2 : le marqueur « altitudes Copernicus » se pose ici, l'unique endroit où le brouillon
+        // devient une trace (création, modification, enregistrement en banque) : au moins un tronçon
+        // droit dont l'altitude vient du modèle de terrain.
+        val modelElevation = legs.indices.any { straightLegElevation(it) == StraightLegElevation.MODEL }
+        return HikeTrack(name = name, points = assembly.points, anchors = anchors, elevationEstimated = modelElevation)
     }
 
     /** Les points assemblés et, pour chaque tronçon, l'indice de son dernier point parmi eux. */

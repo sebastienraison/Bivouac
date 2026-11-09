@@ -19,11 +19,20 @@ object GpxExporter {
      *
      * RIC-23 : [anchors] (points d'appui) seulement pour l'export de la trace entière ; l'export
      * d'un seul jour n'en porte pas.
+     *
+     * RIC-23 (lot F2) : [elevationEstimated] (altitudes Copernicus) ajoute la licence au GPX, pour la
+     * trace entière comme pour un jour : les altitudes de ce jour viennent du même modèle.
      */
-    fun openIntent(context: Context, points: List<TrackPoint>, name: String, anchors: List<RouteAnchor>? = null): Intent {
+    fun openIntent(
+        context: Context,
+        points: List<TrackPoint>,
+        name: String,
+        anchors: List<RouteAnchor>? = null,
+        elevationEstimated: Boolean = false,
+    ): Intent {
         val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(exportsDir, GpxWriter.suggestedFileName(name))
-        file.writeText(GpxWriter.write(points, name, anchors))
+        file.writeText(GpxWriter.write(points, name, anchors, elevationEstimated))
 
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {

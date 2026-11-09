@@ -31,6 +31,11 @@ internal object BivouacGpx {
     const val PREFIX = "bivouac"
     const val ANCHOR = "anchor"
 
+    /** Lot F2 : marqueur « altitudes du modèle de terrain », sous `<metadata><extensions>`. */
+    const val ELEVATION = "elevation"
+    const val ELEVATION_SOURCE_ATTRIBUTE = "source"
+    const val ELEVATION_SOURCE_COPERNICUS = "copernicus-glo30"
+
     private const val NEXT_TRAIL = "trail"
     private const val NEXT_STRAIGHT = "straight"
 
@@ -86,6 +91,46 @@ internal object BivouacGpx {
             if (point.latitude != mark.trkptLatitude || point.longitude != mark.trkptLongitude) return null
             RouteAnchor(mark.trkptIndex, mark.latitude, mark.longitude, mark.next)
         }
+    }
+
+    /**
+     * Lot F2 : [xml] porte-t-il `<gpx><metadata><extensions><bivouac:elevation source="copernicus-glo30"/>` ?
+     * À lire sur le texte brut, avant [stripExtensionsBlocks], comme les points d'appui ; mêmes
+     * gardes (espace de noms présent, pas de DOCTYPE), et jamais d'exception : faux au moindre doute.
+     */
+    fun readElevationEstimated(xml: String): Boolean {
+        if (!xml.contains(NAMESPACE) || xml.contains("<!DOCTYPE")) return false
+        return try {
+            parseElevationMarker(xml)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun parseElevationMarker(xml: String): Boolean {
+        val parser = Xml.newPullParser()
+        parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
+        parser.setInput(StringReader(xml))
+        val path = ArrayList<String>()
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    path.add(parser.name)
+                    if (path.size == 4 && path[0] == "gpx" && path[1] == "metadata" && path[2] == "extensions" &&
+                        path[3] == ELEVATION && parser.namespace == NAMESPACE &&
+                        plainAttribute(parser, ELEVATION_SOURCE_ATTRIBUTE)?.trim() == ELEVATION_SOURCE_COPERNICUS
+                    ) {
+                        return true
+                    }
+                    // `<trk>` vient après `<metadata>` (GPX 1.1) : inutile d'aller plus loin.
+                    if (path.size == 2 && path[1] == "trk") return false
+                }
+                XmlPullParser.END_TAG -> path.removeAt(path.lastIndex)
+            }
+            event = parser.next()
+        }
+        return false
     }
 
     /** Null dès qu'une marque est illisible. */

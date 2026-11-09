@@ -70,7 +70,10 @@ class RouteDraftAnchorsTest {
         // A -> B par les sentiers (accroché), B -> C en ligne droite (positions posées exactes),
         // C -> A par les sentiers ; boucle fermée sur le départ. Jonctions B et C non fusionnées.
         val ab = listOf(tp(45.0001, 6.0001), tp(45.005, 6.001), tp(45.0099, 6.0001))
-        val bc = listOf(tp(B.latitude, B.longitude), tp(C.latitude, C.longitude))
+        // Les bouts d'un tronçon droit construit dans l'app n'ont pas d'altitude (lot F1) : avec
+        // elle, la relecture (le tronçon commence alors au dernier point du tronçon précédent, et
+        // le point posé devient « intérieur ») en ferait une altitude du modèle (lot F2, marqueur).
+        val bc = listOf(TrackPoint(B.latitude, B.longitude, null, null), TrackPoint(C.latitude, C.longitude, null, null))
         val ca = listOf(tp(45.0099, 6.0099), tp(45.005, 6.005), tp(45.0001, 6.0001))
         val draft = RouteDraft(
             listOf(A, B, C, A),
