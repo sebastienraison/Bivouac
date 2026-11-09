@@ -179,14 +179,15 @@ class RouteCreationViewModelRevecTest {
     }
 
     @Test
-    fun abandoningAsksOnlyAfterAModificationAndWritesNothing() {
+    fun abandoningAlwaysAsksBecauseTheResultWasNeverSavedAndWritesNothing() {
         val vm = vm(handle(), ImmediateRoutingEngine(), origin())
         vm.openRevecResult(result)
         idle()
-        assertFalse(needsQuitConfirmation(true, vm.state.value.draft.points.size, vm.state.value.edit!!.modified))
+        // Q177 : l'écran appelle la règle avec isEditing = false en mode résultat (jamais enregistré).
+        assertTrue(needsQuitConfirmation(false, vm.state.value.draft.points.size, vm.state.value.edit!!.modified))
         vm.setLegMode(1, LegMode.TRAILS)
         idle()
-        assertTrue(needsQuitConfirmation(true, vm.state.value.draft.points.size, vm.state.value.edit!!.modified))
+        assertTrue(needsQuitConfirmation(false, vm.state.value.draft.points.size, vm.state.value.edit!!.modified))
         // Le ViewModel n'écrit jamais : rien dans la banque, rien dans la session.
         runBlocking {
             assertTrue(com.bivouac.app.data.db.BankedTrackRepository(application).list().isEmpty())

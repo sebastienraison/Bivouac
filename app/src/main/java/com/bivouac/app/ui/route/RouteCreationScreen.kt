@@ -201,7 +201,10 @@ fun RouteCreationScreen(
     val saveState = saveIconState(kind, draft.points.size, draft.isComputing, mode != RouteEditMode.None, state.edit?.modified == true)
 
     fun requestQuit() {
-        if (needsQuitConfirmation(editsExisting, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
+        // Q177 : le mode résultat n'a jamais été enregistré, la croix demande toujours, comme une trace
+        // importée jamais enregistrée dans la Planification. Seule la modification d'un parcours
+        // enregistré ferme sans dialogue quand rien n'a changé.
+        if (needsQuitConfirmation(isEditing, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
     }
 
     // Mode modification : une opération longue tient le verrou, on reste ici, brouillon intact.
