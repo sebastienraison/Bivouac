@@ -66,4 +66,32 @@ class BRouterEngineTest {
         assertEquals(6.0, points.first().longitude, 1e-9)
         assertEquals(1050.5, points[1].elevationMeters!!, 1e-9)
     }
+
+    @Test
+    fun maxRunningTimeIsSentOnlyWhenAsked() {
+        val with = BRouterEngine.routeParams(Pts.A, Pts.B, 20)
+        assertEquals("20", with.getString("maxRunningTime"))
+        assertEquals("hiking-mountain", with.getString("profile"))
+        assertEquals(lonlatsParam(Pts.A, Pts.B), with.getString("lonlats"))
+        val without = BRouterEngine.routeParams(Pts.A, Pts.B, null)
+        assertFalse(without.containsKey("maxRunningTime"))
+        assertEquals("gpx", without.getString("trackFormat"))
+    }
+
+    @Test
+    fun aTimeoutTextIsAnOtherErrorAndAOnePointGpxIsASuccessOfOnePoint() {
+        // Lot G1 : un délai dépassé revient en texte (forme illustrative, celle du banc du 09/11) ; ni
+        // profil ni carré : OtherError, message gardé tel quel.
+        val timeout = "pass1 timeout after 20 seconds"
+        assertEquals(RoutingResult.OtherError(timeout), classifyBRouterResponse(timeout) { error("not a GPX") })
+        // Comportement existant, inchangé : un GPX d'un seul point passe en Success d'un point ; c'est
+        // le moteur de revectorisation qui le compte comme un échec du tronçon.
+        val onePoint = """<?xml version="1.0" encoding="UTF-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/1" creator="BRouter-1.7.10" version="1.1">
+ <trk><trkseg><trkpt lon="6.000000" lat="45.000000"><ele>1000.0</ele></trkpt></trkseg></trk>
+</gpx>
+"""
+        val result = classifyBRouterResponse(onePoint) { GpxParser.parse(it.byteInputStream()).points }
+        assertEquals(1, (result as RoutingResult.Success).points.size)
+    }
 }

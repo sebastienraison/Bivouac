@@ -46,6 +46,10 @@ interface RoutingEngine {
      * Calcule le tronçon de [from] à [to] par les sentiers. Suspend sans bloquer l'appelant ;
      * annulable tant que le calcul n'a pas commencé. Lot F1 : la ligne droite ne passe plus par ici
      * ([StraightLegBuilder]).
+     *
+     * Lot G1 : [maxRunningSeconds], s'il est donné, borne la durée du calcul côté BRouter (paramètre
+     * `maxRunningTime`, en secondes) ; un dépassement revient en [RoutingResult.OtherError]. Null :
+     * le réglage par défaut de BRouter, celui de l'écran de création.
      */
-    suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult
+    suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int? = null): RoutingResult
 }

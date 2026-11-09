@@ -60,7 +60,7 @@ class FakeRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
+    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
         val call = Call(from, to)
         calls += call
         try {
@@ -99,7 +99,7 @@ class ImmediateRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
+    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
         calls++
         return RoutingResult.Success(FakeRoutingEngine.geometry(from, to, 1000.0, 1100.0))
     }

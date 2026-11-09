@@ -111,15 +111,11 @@ class BRouterEngine(context: Context) : RoutingEngine {
      * Sans liaison (jamais faite ou refusée) : [RoutingResult.NotInstalled]. Liaison faite mais
      * connexion jamais arrivée dans [CONNECT_TIMEOUT_MS] : [RoutingResult.OtherError].
      */
-    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
+    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
         if (!bound) return RoutingResult.NotInstalled
         val svc = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { service.filterNotNull().first() }
             ?: return RoutingResult.OtherError("BRouter service not connected")
-        val params = Bundle().apply {
-            putString("lonlats", lonlatsParam(from, to))
-            putString("profile", PROFILE)
-            putString("trackFormat", "gpx")
-        }
+        val params = routeParams(from, to, maxRunningSeconds)
         return callMutex.withLock {
             withContext(Dispatchers.IO) {
                 val raw = try {
@@ -142,6 +138,18 @@ class BRouterEngine(context: Context) : RoutingEngine {
         private const val ACTIVITY_CLASS = "btools.routingapp.BRouterActivity"
         const val PROFILE = "hiking-mountain"
         private const val CONNECT_TIMEOUT_MS = 10_000L
+
+        /**
+         * Paramètres d'un appel à `getTrackFromParams`. Lot G1 : `maxRunningTime` (secondes, en texte
+         * comme les autres) n'est posé que si [maxRunningSeconds] est donné ; le banc du 09/11 a
+         * établi que BRouter le respecte.
+         */
+        internal fun routeParams(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): Bundle = Bundle().apply {
+            putString("lonlats", lonlatsParam(from, to))
+            putString("profile", PROFILE)
+            putString("trackFormat", "gpx")
+            if (maxRunningSeconds != null) putString("maxRunningTime", maxRunningSeconds.toString())
+        }
 
         private fun serviceIntent(): Intent = Intent().setClassName(PACKAGE, SERVICE_CLASS)
 
