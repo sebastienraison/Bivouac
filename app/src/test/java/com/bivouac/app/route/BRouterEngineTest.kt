@@ -27,7 +27,7 @@ class BRouterEngineTest {
         val engine = BRouterEngine(application)
         assertFalse(engine.isInstalled())
         assertEquals(EngineAvailability.NOT_INSTALLED, engine.bind())
-        val result = runBlocking { engine.route(Pts.A, Pts.B, straight = false) }
+        val result = runBlocking { engine.route(Pts.A, Pts.B) }
         assertEquals(RoutingResult.NotInstalled, result)
         engine.unbind() // sans liaison : sans effet, sans exception
     }

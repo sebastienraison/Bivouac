@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * RIC-23 : construit le brouillon d'un parcours, action par action, et fait calculer ses tronçons.
+ * RIC-23 : construit le brouillon d'un parcours, action par action, et fait calculer ses tronçons :
+ * par [engine] (BRouter) sur les sentiers, par [straightLegs] en ligne droite (lot F1).
  *
  * **Confinement** : toutes les méthodes s'appellent depuis un seul fil, celui de [scope] (le fil
  * principal, via viewModelScope). L'état n'est lu et écrit que là ; c'est ce qui rend atomiques le
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
 class RouteDraftController(
     private val engine: RoutingEngine,
     private val scope: CoroutineScope,
+    private val straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL,
 ) {
     private val _draft = MutableStateFlow(RouteDraft.EMPTY)
     val draft: StateFlow<RouteDraft> = _draft.asStateFlow()
@@ -230,7 +232,9 @@ class RouteDraftController(
             val straight = d.legs[i].mode == LegMode.STRAIGHT
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 val result = try {
-                    engine.route(from, to, straight)
+                    // Lot F1 : un tronçon droit n'appelle pas BRouter, il se construit ici (modèle de
+                    // terrain compris) ; il reste en calcul pendant la lecture du modèle.
+                    if (straight) RoutingResult.Success(straightLegs.build(from, to)) else engine.route(from, to)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

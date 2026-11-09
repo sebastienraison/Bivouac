@@ -111,12 +111,12 @@ class BRouterEngine(context: Context) : RoutingEngine {
      * Sans liaison (jamais faite ou refusée) : [RoutingResult.NotInstalled]. Liaison faite mais
      * connexion jamais arrivée dans [CONNECT_TIMEOUT_MS] : [RoutingResult.OtherError].
      */
-    override suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult {
+    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
         if (!bound) return RoutingResult.NotInstalled
         val svc = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { service.filterNotNull().first() }
             ?: return RoutingResult.OtherError("BRouter service not connected")
         val params = Bundle().apply {
-            putString("lonlats", lonlatsParam(from, to, straight))
+            putString("lonlats", lonlatsParam(from, to))
             putString("profile", PROFILE)
             putString("trackFormat", "gpx")
         }
@@ -159,14 +159,12 @@ class BRouterEngine(context: Context) : RoutingEngine {
 }
 
 /**
- * RIC-23 : paramètre `lonlats` d'un tronçon, longitude d'abord. Le suffixe `,d` sur la première
- * borne demande une ligne droite jusqu'à la suivante : BRouter rend alors un GPX de deux points
- * seulement, les deux extrémités avec leur altitude (prototype du 07/11). Locale.ROOT : en
- * français, %f écrirait une virgule décimale, que BRouter lirait comme un séparateur.
+ * RIC-23 : paramètre `lonlats` d'un tronçon, longitude d'abord. Locale.ROOT : en français, %f
+ * écrirait une virgule décimale, que BRouter lirait comme un séparateur.
  */
-internal fun lonlatsParam(from: RoutePoint, to: RoutePoint, straight: Boolean): String {
+internal fun lonlatsParam(from: RoutePoint, to: RoutePoint): String {
     fun fmt(p: RoutePoint) = String.format(Locale.ROOT, "%.7f,%.7f", p.longitude, p.latitude)
-    return fmt(from) + (if (straight) ",d" else "") + "|" + fmt(to)
+    return fmt(from) + "|" + fmt(to)
 }
 
 /**

@@ -48,8 +48,8 @@ class RouteCreationViewModelTest {
         val d = restored.state.value.draft
         assertEquals(listOf(Pts.A, Pts.B, Pts.C), d.points)
         assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), d.legs.map { it.mode })
-        assertEquals("tous les tronçons recalculés", 2, engineAfter.calls)
-        assertTrue(d.isComplete)
+        assertEquals("le tronçon par les sentiers recalculé par BRouter", 1, engineAfter.calls)
+        assertTrue("le tronçon droit reconstruit sans BRouter", d.isComplete)
         assertFalse("la pile d'annulation ne survit pas", restored.state.value.canUndo)
     }
 

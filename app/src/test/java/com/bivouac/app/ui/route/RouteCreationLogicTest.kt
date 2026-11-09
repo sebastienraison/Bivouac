@@ -1,11 +1,13 @@
 package com.bivouac.app.ui.route
 
+import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.ControllerHarness
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.Pts
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.StraightLegElevation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -41,6 +43,21 @@ class RouteCreationLogicTest {
     @Test
     fun beforeTheFirstTotalTheLineIsAbsent() {
         assertNull(nextShownStats(null, null, draftOf(Pts.A, Pts.B)))
+    }
+
+    @Test
+    fun thePartialMentionFollowsTheShownFigures() {
+        assertEquals(2, nextShownMissingElevationLegs(0, stats, 2, draftOf(Pts.A, Pts.B)))
+        assertEquals("pendant un calcul, le dernier compte reste", 2, nextShownMissingElevationLegs(2, null, 0, draftOf(Pts.A, Pts.B)))
+        assertEquals(0, nextShownMissingElevationLegs(2, null, 0, RouteDraft.EMPTY))
+    }
+
+    @Test
+    fun theStraightLegMentionIsAbsentOnAUniformSlope() {
+        assertEquals(R.string.route_segment_elevation_model, straightLegElevationText(StraightLegElevation.MODEL))
+        assertEquals(R.string.route_segment_elevation_missing, straightLegElevationText(StraightLegElevation.MISSING))
+        assertNull(straightLegElevationText(StraightLegElevation.UNIFORM_SLOPE))
+        assertNull(straightLegElevationText(null))
     }
 
     @Test

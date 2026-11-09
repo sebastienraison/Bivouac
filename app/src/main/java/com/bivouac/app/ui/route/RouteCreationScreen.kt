@@ -105,6 +105,10 @@ fun RouteCreationScreen(
     val shownStatsHolder = remember { arrayOfNulls<TrackStats>(1) }
     shownStatsHolder[0] = nextShownStats(shownStatsHolder[0], state.totalStats, draft)
     val shownStats = shownStatsHolder[0]
+    // Lot F1 : la mention « D+ partiel » suit les chiffres affichés (même règle Q47).
+    val shownMissingHolder = remember { intArrayOf(0) }
+    shownMissingHolder[0] = nextShownMissingElevationLegs(shownMissingHolder[0], state.totalStats, state.missingElevationLegs, draft)
+    val shownMissingElevationLegs = shownMissingHolder[0]
 
     // Mode modification : l'entrée n'a plus de points d'appui valides. Aucun texte n'est prévu pour
     // ce cas : l'écran se ferme, rien n'est modifié.
@@ -262,6 +266,7 @@ fun RouteCreationScreen(
         RouteTopBar(
             title = if (isEditing) R.string.route_edit_title else R.string.route_create_title,
             stats = shownStats,
+            missingElevationLegs = shownMissingElevationLegs,
             pointCount = draft.points.size,
             isLoop = draft.isLoop,
             undoEnabled = state.canUndo && mode == RouteEditMode.None,
@@ -394,6 +399,7 @@ fun RouteCreationScreen(
                     legNumber = m.legIndex + 1,
                     mode = leg.mode,
                     stats = viewModel.legStats(m.legIndex),
+                    elevation = viewModel.legElevation(m.legIndex),
                     onChangeMode = { newMode ->
                         viewModel.setLegMode(m.legIndex, newMode)
                         menu = RouteMenu.None

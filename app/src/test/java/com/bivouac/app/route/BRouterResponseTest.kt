@@ -53,8 +53,7 @@ class BRouterResponseTest {
             Locale.setDefault(Locale.FRANCE)
             val from = RoutePoint(42.5, 2.25)
             val to = RoutePoint(42.4, -0.125)
-            assertEquals("2.2500000,42.5000000|-0.1250000,42.4000000", lonlatsParam(from, to, straight = false))
-            assertEquals("2.2500000,42.5000000,d|-0.1250000,42.4000000", lonlatsParam(from, to, straight = true))
+            assertEquals("2.2500000,42.5000000|-0.1250000,42.4000000", lonlatsParam(from, to))
         } finally {
             Locale.setDefault(saved)
         }

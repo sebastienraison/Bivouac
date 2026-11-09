@@ -48,7 +48,6 @@ class RouteDraftControllerTest {
         val call = h.engine.calls.single()
         assertEquals(A, call.from)
         assertEquals(B, call.to)
-        assertFalse(call.straight)
         call.succeed()
         h.run()
         assertEquals(listOf(true), computed(h.draft))
@@ -129,7 +128,9 @@ class RouteDraftControllerTest {
         assertSame(first, h.draft.legs[0])
         h.run()
         val newCalls = h.engine.calls.drop(callsBefore)
-        assertEquals(listOf(Triple(B, E, true), Triple(E, D, false)), newCalls.map { Triple(it.from, it.to, it.straight) })
+        // Lot F1 : le tronçon droit B-E se construit sans BRouter ; seul E-D l'appelle.
+        assertEquals(listOf(E to D), newCalls.map { it.from to it.to })
+        assertTrue(h.draft.legs[1].state is LegState.Computed)
         assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT, LegMode.TRAILS), h.draft.legs.map { it.mode })
 
         assertFalse("même place : refusé, rien empilé", h.controller.movePoint(2, E))
@@ -171,7 +172,7 @@ class RouteDraftControllerTest {
         assertEquals(LegState.Computing, h.draft.legs[0].state)
         assertSame(last, h.draft.legs[1])
         h.run()
-        assertEquals(listOf(Triple(A, C, false)), h.engine.calls.drop(n).map { Triple(it.from, it.to, it.straight) })
+        assertEquals(listOf(A to C), h.engine.calls.drop(n).map { it.from to it.to })
 
         h.controller.undo()
         assertEquals(listOf(A, B, C, D), h.draft.points)
@@ -209,25 +210,25 @@ class RouteDraftControllerTest {
         listOf(A, B).forEach { h.controller.addPoint(it) }
         h.succeedAll()
 
+        val callsBefore = h.engine.calls.size
         assertTrue(h.controller.setLegMode(0, LegMode.STRAIGHT))
         h.run()
-        val straight = h.engine.calls.last()
-        assertTrue(straight.straight)
-        straight.succeed()
-        h.run()
-        assertEquals(2, (h.draft.legs[0].state as LegState.Computed).points.size)
+        // Lot F1 : construit dans l'app, un point tous les 30 m (A-B : environ 1 112 m, 38 intervalles).
+        assertEquals("aucun appel à BRouter", callsBefore, h.engine.calls.size)
+        val straightPoints = (h.draft.legs[0].state as LegState.Computed).points.size
+        assertEquals(39, straightPoints)
         assertFalse("déjà en ligne droite : refusé", h.controller.setLegMode(0, LegMode.STRAIGHT))
 
         assertTrue(h.controller.setLegMode(0, LegMode.TRAILS))
         h.run()
-        assertFalse(h.engine.calls.last().straight)
+        assertEquals(callsBefore + 1, h.engine.calls.size)
         h.succeedAll()
         assertEquals(LegMode.TRAILS, h.draft.legs[0].mode)
         assertEquals(3, (h.draft.legs[0].state as LegState.Computed).points.size)
 
         h.controller.undo()
         assertEquals(LegMode.STRAIGHT, h.draft.legs[0].mode)
-        assertEquals(2, (h.draft.legs[0].state as LegState.Computed).points.size)
+        assertEquals(straightPoints, (h.draft.legs[0].state as LegState.Computed).points.size)
         h.controller.undo()
         assertEquals(LegMode.TRAILS, h.draft.legs[0].mode)
     }
@@ -406,7 +407,7 @@ class RouteDraftControllerTest {
         val staleId = h.draft.legs.single().id
         h.controller.movePoint(1, C)
         val before = h.draft
-        h.controller.applyResult(staleId, RoutingResult.Success(FakeRoutingEngine.geometry(A, B, false, 1.0, 2.0)))
+        h.controller.applyResult(staleId, RoutingResult.Success(FakeRoutingEngine.geometry(A, B, 1.0, 2.0)))
         assertSame(before, h.draft)
     }
 
@@ -464,7 +465,7 @@ class RouteDraftControllerTest {
         assertTrue(after.draft.legs.all { it.state == LegState.Computing })
         assertFalse(after.controller.canUndo.value)
         after.run()
-        assertEquals(listOf(false, true), after.engine.calls.map { it.straight })
+        assertEquals("seul le tronçon par les sentiers appelle BRouter", listOf(A to B), after.engine.calls.map { it.from to it.to })
         after.succeedAll()
         assertTrue(after.draft.isComplete)
     }

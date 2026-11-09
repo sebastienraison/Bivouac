@@ -32,14 +32,14 @@ class ManualDispatcher : CoroutineDispatcher() {
  */
 class FakeRoutingEngine : RoutingEngine {
 
-    class Call(val from: RoutePoint, val to: RoutePoint, val straight: Boolean) {
+    class Call(val from: RoutePoint, val to: RoutePoint) {
         internal val reply = CompletableDeferred<RoutingResult>()
         var cancelled = false
             internal set
 
-        /** Géométrie : départ, un point intermédiaire (sauf en ligne droite), arrivée. */
+        /** Géométrie : départ, un point intermédiaire, arrivée. */
         fun succeed(elevationFrom: Double = 1000.0, elevationTo: Double = 1100.0) {
-            reply.complete(RoutingResult.Success(geometry(from, to, straight, elevationFrom, elevationTo)))
+            reply.complete(RoutingResult.Success(geometry(from, to, elevationFrom, elevationTo)))
         }
 
         fun fail(result: RoutingResult) {
@@ -60,8 +60,8 @@ class FakeRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult {
-        val call = Call(from, to, straight)
+    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
+        val call = Call(from, to)
         calls += call
         try {
             return call.reply.await()
@@ -74,10 +74,9 @@ class FakeRoutingEngine : RoutingEngine {
     fun pending(): List<Call> = calls.filter { !it.reply.isCompleted && !it.cancelled }
 
     companion object {
-        fun geometry(from: RoutePoint, to: RoutePoint, straight: Boolean, eFrom: Double, eTo: Double): List<TrackPoint> {
+        fun geometry(from: RoutePoint, to: RoutePoint, eFrom: Double, eTo: Double): List<TrackPoint> {
             val start = TrackPoint(from.latitude, from.longitude, eFrom, null)
             val end = TrackPoint(to.latitude, to.longitude, eTo, null)
-            if (straight) return listOf(start, end)
             val mid = TrackPoint(
                 (from.latitude + to.latitude) / 2 + 0.001,
                 (from.longitude + to.longitude) / 2,
@@ -100,9 +99,9 @@ class ImmediateRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult {
+    override suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult {
         calls++
-        return RoutingResult.Success(FakeRoutingEngine.geometry(from, to, straight, 1000.0, 1100.0))
+        return RoutingResult.Success(FakeRoutingEngine.geometry(from, to, 1000.0, 1100.0))
     }
 }
 
@@ -115,11 +114,11 @@ object Pts {
     val E = RoutePoint(45.005, 6.005)
 }
 
-class ControllerHarness {
+class ControllerHarness(straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL) {
     val dispatcher = ManualDispatcher()
     val engine = FakeRoutingEngine()
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    val controller = RouteDraftController(engine, scope)
+    val controller = RouteDraftController(engine, scope, straightLegs)
     val draft: RouteDraft get() = controller.draft.value
 
     fun run() = dispatcher.runAll()

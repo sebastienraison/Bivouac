@@ -32,6 +32,7 @@ import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.BivouacRemovalNotice
 import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.StraightLegElevation
 import com.bivouac.app.ui.components.ChoiceOptionCard
 import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.formatGroupedInt
@@ -59,12 +60,21 @@ private fun legStatsLine(stats: TrackStats): String = stringResource(
     formatGroupedInt(stats.elevationLossMeters),
 )
 
+/** RIC-23 (lot F1) : la mention sous la ligne de stats d'un tronçon droit ; null en pente uniforme ou hors tronçon droit. */
+@StringRes
+internal fun straightLegElevationText(elevation: StraightLegElevation?): Int? = when (elevation) {
+    StraightLegElevation.MODEL -> R.string.route_segment_elevation_model
+    StraightLegElevation.MISSING -> R.string.route_segment_elevation_missing
+    StraightLegElevation.UNIFORM_SLOPE, null -> null
+}
+
 /** Fenêtre de l'appui long sur un tronçon (maquette, écrans 4 et 6). */
 @Composable
 internal fun LegMenuDialog(
     legNumber: Int,
     mode: LegMode,
     stats: TrackStats?,
+    elevation: StraightLegElevation?,
     onChangeMode: (LegMode) -> Unit,
     onInsert: () -> Unit,
     onDismiss: () -> Unit,
@@ -88,6 +98,14 @@ internal fun LegMenuDialog(
                     Text(
                         legStatsLine(stats),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // Lot F1 : d'où vient l'altitude d'un tronçon droit ; rien en pente uniforme.
+                straightLegElevationText(elevation)?.let { res ->
+                    Text(
+                        stringResource(res),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.bivouac.app.BuildConfig
+import com.bivouac.app.data.elevation.CopernicusGlo30
+import com.bivouac.app.data.elevation.HttpRangeFetcher
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.HikeTrack
@@ -16,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +35,8 @@ data class RouteCreationState(
     val totalStats: TrackStats?,
     /** Mode modification seulement, et une fois l'entrée lue ; null à la création. */
     val edit: RouteEditState? = null,
+    /** Lot F1 : tronçons droits « sans altitude » ([missingElevationLegCount]) ; 0 tant que [totalStats] est null. */
+    val missingElevationLegs: Int = 0,
 )
 
 /**
@@ -58,6 +64,7 @@ class RouteCreationViewModel internal constructor(
     savedStateHandle: SavedStateHandle,
     private val engine: RoutingEngine,
     private val entries: EditedEntrySource,
+    straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL,
 ) : AndroidViewModel(application) {
 
     constructor(application: Application, savedStateHandle: SavedStateHandle) :
@@ -71,6 +78,7 @@ class RouteCreationViewModel internal constructor(
             } else {
                 BankedEditedEntrySource(application)
             },
+            terrainStraightLegs(application),
         )
 
     internal constructor(application: Application, savedStateHandle: SavedStateHandle, engine: RoutingEngine) :
@@ -107,7 +115,7 @@ class RouteCreationViewModel internal constructor(
     private val _availability = MutableStateFlow(engine.bind())
     val availability: StateFlow<EngineAvailability> = _availability.asStateFlow()
 
-    private val controller = RouteDraftController(engine, viewModelScope)
+    private val controller = RouteDraftController(engine, viewModelScope, straightLegs)
 
     val activeCalibration: StateFlow<SpeedCalibration> = SettingsPreferences(application).effectiveCalibration
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
@@ -121,7 +129,8 @@ class RouteCreationViewModel internal constructor(
                 modified = isRealChange(draft, b.baseline),
             )
         }
-        RouteCreationState(draft, canUndo, draft.totalStats(calibration), edit)
+        val total = draft.totalStats(calibration)
+        RouteCreationState(draft, canUndo, total, edit, if (total != null) draft.missingElevationLegCount() else 0)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
 
     // Mode modification : vrai dès que le brouillon vient de l'entrée (chargé, ou restauré après la
@@ -197,6 +206,9 @@ class RouteCreationViewModel internal constructor(
     /** En-tête de la fenêtre d'un tronçon : longueur, D+, D-. */
     fun legStats(legIndex: Int): TrackStats? = controller.draft.value.legStats(legIndex, activeCalibration.value)
 
+    /** Lot F1 : la mention d'altitude de la fenêtre d'un tronçon droit ; null hors tronçon droit calculé. */
+    fun legElevation(legIndex: Int): StraightLegElevation? = controller.draft.value.straightLegElevation(legIndex)
+
     /** En-tête de la fenêtre d'un point : son altitude. */
     fun pointElevation(index: Int): Double? = controller.draft.value.pointElevation(index)
 
@@ -230,5 +242,15 @@ class RouteCreationViewModel internal constructor(
 
         /** Argument de navigation optionnel (lot D3) : vrai quand la modification part de la trace ouverte. */
         const val ARG_FROM_SESSION = "fromSession"
+
+        /**
+         * Lot F1 : les tronçons droits prennent l'altitude de Copernicus GLO-30, fonction non libre :
+         * l'interrupteur est relu à chaque tronçon, pas une fois à l'ouverture de l'écran.
+         */
+        private fun terrainStraightLegs(application: Application): StraightLegBuilder {
+            val settings = SettingsPreferences(application)
+            val model = CopernicusGlo30(application.cacheDir, HttpRangeFetcher(HttpRangeFetcher.userAgent(BuildConfig.VERSION_NAME)))
+            return StraightLegBuilder(model) { !settings.nonFreeFeaturesDisabled.first() }
+        }
     }
 }

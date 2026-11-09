@@ -106,6 +106,16 @@ internal fun nextShownStats(previous: TrackStats?, total: TrackStats?, draft: Ro
 }
 
 /**
+ * Lot F1 : le nombre de tronçons « sans altitude » affiché sous le D+, à la même règle que
+ * [nextShownStats] : celui du total connu, 0 sans tronçon, sinon le dernier affiché.
+ */
+internal fun nextShownMissingElevationLegs(previous: Int, total: TrackStats?, missing: Int, draft: RouteDraft): Int = when {
+    total != null -> missing
+    draft.legs.isEmpty() -> 0
+    else -> previous
+}
+
+/**
  * Le départ-arrivée d'une boucle et les extrémités n'ont pas de « deux tronçons voisins » : le
  * détail de « Supprimer » n'est vrai que pour un point intérieur.
  */

@@ -43,8 +43,9 @@ interface RoutingEngine {
     fun unbind()
 
     /**
-     * Calcule le tronçon de [from] à [to] : par les sentiers, ou en ligne droite si [straight].
-     * Suspend sans bloquer l'appelant ; annulable tant que le calcul n'a pas commencé.
+     * Calcule le tronçon de [from] à [to] par les sentiers. Suspend sans bloquer l'appelant ;
+     * annulable tant que le calcul n'a pas commencé. Lot F1 : la ligne droite ne passe plus par ici
+     * ([StraightLegBuilder]).
      */
-    suspend fun route(from: RoutePoint, to: RoutePoint, straight: Boolean): RoutingResult
+    suspend fun route(from: RoutePoint, to: RoutePoint): RoutingResult
 }

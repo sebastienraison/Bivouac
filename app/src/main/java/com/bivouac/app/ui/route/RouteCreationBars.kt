@@ -40,12 +40,14 @@ internal val RouteTopBarClearance = 72.dp
 
 /**
  * Bandeau du haut (maquette) : croix, titre, ligne de chiffres, annuler. [stats] null : la ligne de
- * chiffres est absente (avant le premier total, Q47).
+ * chiffres est absente (avant le premier total, Q47). Lot F1 : sous elle, « D+ partiel » quand
+ * [missingElevationLegs] tronçons droits sont sans altitude (au moins un).
  */
 @Composable
 internal fun RouteTopBar(
     @StringRes title: Int,
     stats: TrackStats?,
+    missingElevationLegs: Int,
     pointCount: Int,
     isLoop: Boolean,
     undoEnabled: Boolean,
@@ -75,6 +77,13 @@ internal fun RouteTopBar(
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    if (missingElevationLegs > 0) {
+                        Text(
+                            pluralStringResource(R.plurals.route_create_elevation_partial, missingElevationLegs, missingElevationLegs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             IconButton(onClick = onUndo, enabled = undoEnabled) {
