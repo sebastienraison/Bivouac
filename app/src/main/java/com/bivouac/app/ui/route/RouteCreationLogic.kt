@@ -5,6 +5,7 @@ import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.revec.RevecLevel
 import com.bivouac.app.route.revec.RevecSummaryLine
 
 /** RIC-23 : le mode d'édition en cours : l'appui court suivant donne une position. */
@@ -133,3 +134,6 @@ internal sealed interface RevecSummaryMessage {
 
 internal fun revecSummaryMessage(summary: RevecSummaryLine): RevecSummaryMessage =
     if (summary.isNone) RevecSummaryMessage.None else RevecSummaryMessage.Straight(summary.straightLegCount, summary.roundedSharePercent)
+
+/** Lot J : l'autre niveau à proposer à la bascule de la barre du bas, null s'il n'y en a pas (un seul niveau). */
+internal fun otherRevecLevel(levels: List<RevecLevel>, shown: RevecLevel): RevecLevel? = levels.firstOrNull { it != shown }

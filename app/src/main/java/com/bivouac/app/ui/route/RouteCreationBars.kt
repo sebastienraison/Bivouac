@@ -18,9 +18,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,13 +107,18 @@ private fun statsLine(stats: TrackStats, pointCount: Int, isLoop: Boolean): Stri
     }
 }
 
-/** Barre sombre du bas (maquette) : l'aide, ou le texte d'un mode avec « Annuler ». */
+/**
+ * Barre sombre du bas (maquette) : l'aide, ou le texte d'un mode avec « Annuler ». Lot J : [action] est
+ * une icône à droite (à la place d'« Annuler »), de description [ActionIcon.description] ; [onCancel] reste
+ * prioritaire s'il est donné.
+ */
 @Composable
 internal fun RouteBottomBar(
     text: String,
     icon: ImageVector?,
     onCancel: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    action: ActionIcon? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -135,10 +137,22 @@ internal fun RouteBottomBar(
                 TextButton(onClick = onCancel) {
                     Text(stringResource(R.string.common_cancel_button), color = MaterialTheme.colorScheme.inversePrimary)
                 }
+            } else if (action != null) {
+                IconButton(onClick = action.onClick) {
+                    Icon(
+                        action.icon,
+                        contentDescription = stringResource(action.description),
+                        tint = MaterialTheme.colorScheme.inversePrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
 }
+
+/** Lot J : une action à icône à droite de [RouteBottomBar]. */
+internal class ActionIcon(val icon: ImageVector, @StringRes val description: Int, val onClick: () -> Unit)
 
 /** Lot G2 : le texte du bilan du mode résultat, affiché dans la barre du bas. */
 @Composable
@@ -155,35 +169,10 @@ internal fun RevecLevel.labelRes(): Int = when (this) {
     RevecLevel.TRAILS -> R.string.revec_level_trails
 }
 
-/**
- * Lot I : le contrôle à deux positions du mode résultat, au-dessus de la barre du bas : un segment par
- * niveau de [levels], [shown] sélectionné. Toucher l'autre segment appelle [onSelect].
- */
+/** Lot J : le texte de la barre du bas quand deux niveaux existent : libellé du niveau affiché, puis le bilan. */
 @Composable
-internal fun RevecLevelSelector(
-    levels: List<RevecLevel>,
-    shown: RevecLevel,
-    onSelect: (RevecLevel) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 3.dp,
-    ) {
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
-            levels.forEachIndexed { index, level ->
-                SegmentedButton(
-                    selected = level == shown,
-                    onClick = { if (level != shown) onSelect(level) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = levels.size),
-                    label = { Text(stringResource(level.labelRes())) },
-                )
-            }
-        }
-    }
-}
+internal fun revecLevelBarText(shown: RevecLevel, summary: RevecSummaryLine): String =
+    stringResource(R.string.revec_level_summary, stringResource(shown.labelRes()), revecSummaryText(summary))
 
 /** Icône du bandeau d'un mode. */
 internal fun modeIcon(mode: RouteEditMode): ImageVector? = when (mode) {

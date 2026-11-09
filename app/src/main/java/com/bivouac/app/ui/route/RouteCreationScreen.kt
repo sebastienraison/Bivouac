@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -349,18 +351,6 @@ fun RouteCreationScreen(
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            // Lot I : deux variantes, brouillon pas encore modifié : le sélecteur des niveaux, au-dessus
-            // de la barre du bas, hors des modes déplacer et insérer. Basculer recharge le brouillon de
-            // l'autre variante et réaffiche le bilan.
-            val choice = state.revecChoice
-            if (choice != null && mode == RouteEditMode.None) {
-                RevecLevelSelector(
-                    levels = choice.levels,
-                    shown = choice.shown,
-                    onSelect = { level -> if (viewModel.selectRevecLevel(level)) revecSummaryDismissed = false },
-                )
-                Spacer(Modifier.height(8.dp))
-            }
             // Un mode remplace l'aide. L'aide parle d'appui court qui pose un point : sans objet sur une boucle fermée (Q46).
             when (val m = mode) {
                 is RouteEditMode.Insert -> RouteBottomBar(
@@ -375,7 +365,20 @@ fun RouteCreationScreen(
                 )
                 RouteEditMode.None -> {
                     val summary = state.revecSummary
+                    val choice = state.revecChoice
+                    val other = choice?.let { otherRevecLevel(it.levels, it.shown) }
                     when {
+                        // Lot J : deux variantes, brouillon pas encore modifié : la barre porte le niveau affiché,
+                        // le bilan et l'icône de bascule, et reste là tant que le choix existe.
+                        choice != null && summary != null && other != null ->
+                            RouteBottomBar(
+                                text = revecLevelBarText(choice.shown, summary),
+                                icon = null,
+                                onCancel = null,
+                                action = ActionIcon(Icons.Default.SwapHoriz, R.string.revec_level_swap_description) {
+                                    viewModel.selectRevecLevel(other)
+                                },
+                            )
                         // Lot G2 : le bilan prend la place de l'aide jusqu'à la première action.
                         summary != null && !revecSummaryDismissed ->
                             RouteBottomBar(text = revecSummaryText(summary), icon = null, onCancel = null)
