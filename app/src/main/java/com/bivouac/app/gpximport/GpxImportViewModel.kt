@@ -30,12 +30,20 @@ import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SettingsPreferences
+import com.bivouac.app.route.BRouterEngine
 import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.EngineAvailability
+import com.bivouac.app.route.RoutingEngine
+import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.StraightLegBuilder
+import com.bivouac.app.route.revec.RevecResult
+import com.bivouac.app.route.revec.Revectorizer
 import com.bivouac.app.ui.components.WriteFailure
 import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.map.MapLayer
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,10 +85,14 @@ sealed interface DeleteTarget {
  * [elevationModel] (RIC-23, lot F2) : le modèle de terrain de l'estimation d'altitude, une seule
  * instance par ViewModel ; le constructeur public (celui de la fabrique par défaut de `viewModel()`)
  * construit celui de la création de parcours, l'autre sert aux tests, avec un faux modèle.
+ *
+ * [routingEngineFactory] (lot G2) : le moteur de routage de « Rendre la trace modifiable », construit
+ * à la demande, un par calcul ; BRouter en vrai, un faux moteur dans les tests.
  */
 class GpxImportViewModel internal constructor(
     application: Application,
     private val elevationModel: ElevationModel,
+    private val routingEngineFactory: () -> RoutingEngine = { BRouterEngine(application) },
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -295,6 +307,133 @@ class GpxImportViewModel internal constructor(
         _uiState.value = current.copy(track = track, stats = stats)
         persistCurrentStateNow()
         if (rewriteEntry) refreshBankedTraces()
+    }
+
+    // --- RIC-23 (lot G2) : rendre la trace modifiable (revectorisation) ---
+
+    private val _revecIntro = MutableStateFlow(false)
+
+    /** Le dialogue d'entrée attend la réponse. */
+    val revecIntro: StateFlow<Boolean> = _revecIntro.asStateFlow()
+
+    private val _revecProgress = MutableStateFlow<RevecProgress?>(null)
+
+    /** Le calcul est en cours (dialogue de progression) ; null sinon. */
+    internal val revecProgress: StateFlow<RevecProgress?> = _revecProgress.asStateFlow()
+
+    private val _revecRefusal = MutableStateFlow<RoutingResult?>(null)
+
+    /**
+     * BRouter a refusé : absent ou non liable à l'entrée, ou abandon du moteur (`NotInstalled`,
+     * `NotReady`, `MissingTile`) ; l'écran montre le dialogue BRouter du lot B. Null sinon.
+     */
+    val revecRefusal: StateFlow<RoutingResult?> = _revecRefusal.asStateFlow()
+
+    private val _revecFailed = MutableStateFlow(false)
+
+    /** Échec d'une autre nature (exception hors annulation) : la trace est restée telle quelle. */
+    val revecFailed: StateFlow<Boolean> = _revecFailed.asStateFlow()
+
+    private val _revecReady = MutableStateFlow<RevecResult.Done?>(null)
+
+    /**
+     * Le résultat, session écrite sur le disque : l'écran le remet à l'écran de création puis le
+     * consomme ([consumeRevecReady]). Null sinon.
+     */
+    val revecReady: StateFlow<RevecResult.Done?> = _revecReady.asStateFlow()
+
+    private var revecJob: Job? = null
+
+    /** Entrée du menu ⋮ : trace ouverte sans points d'appui, d'au moins deux points. */
+    fun requestMakeEditable() {
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+        if (track.anchors != null || track.points.size < 2) return
+        _revecIntro.value = true
+    }
+
+    /** « Annuler » du dialogue d'entrée, fermeture par l'extérieur ou retour système. */
+    fun dismissMakeEditable() {
+        _revecIntro.value = false
+    }
+
+    /**
+     * « Convertir » : lie BRouter (moteur neuf, à la demande) ; refusé, le dialogue BRouter et rien
+     * n'est lancé. Sinon la revectorisation tourne dans viewModelScope, le calcul hors du fil
+     * principal, les tronçons droits sur le modèle de terrain de l'estimation d'altitude (même
+     * règle : réglage non libre relu à chaque tronçon). Issue : `Done` → session écrite sur le disque
+     * puis [revecReady] ; `Aborted` → [revecRefusal] ; autre exception → [revecFailed]. Le résultat
+     * n'est remis que si la trace ouverte est encore celle du départ. [RoutingEngine.unbind] dans
+     * tous les cas : réussi, annulé, abandonné ou refusé.
+     */
+    fun startMakeEditable() {
+        _revecIntro.value = false
+        val start = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (revecJob?.isActive == true || estimationJob?.isActive == true) return
+        if (start.track.anchors != null || start.track.points.size < 2) return
+        val engine = routingEngineFactory()
+        // Même lecture que l'écran de création : « pas installé », ou « pas prêt » s'il ne se lie pas.
+        val refusal = when (engine.bind()) {
+            EngineAvailability.NOT_INSTALLED -> RoutingResult.NotInstalled
+            EngineAvailability.NOT_BINDABLE -> RoutingResult.NotReady
+            EngineAvailability.BOUND -> null
+        }
+        if (refusal != null) {
+            _revecRefusal.value = refusal
+            engine.unbind()
+            return
+        }
+        _revecProgress.value = RevecProgress.START
+        revecJob = viewModelScope.launch {
+            try {
+                val straightLegs = StraightLegBuilder(elevationModel) { !settingsPreferences.nonFreeFeaturesDisabled.first() }
+                val result = withContext(Dispatchers.Default) {
+                    Revectorizer(engine, straightLegs).revectorize(start.track) { event ->
+                        _revecProgress.value = _revecProgress.value?.next(event)
+                    }
+                }
+                when (result) {
+                    is RevecResult.Aborted -> _revecRefusal.value = result.cause
+                    is RevecResult.Done -> deliverRevecResult(start, result)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Échec de la revectorisation", e) // i18n-ok : message de journal, jamais affiché
+                _revecFailed.value = true
+            } finally {
+                _revecProgress.value = null
+                engine.unbind()
+            }
+        }
+    }
+
+    // La session est écrite sur le disque avant toute ouverture : l'écran de création y relit la trace
+    // d'origine et ses bivouacs, y compris après la mort du processus (même garantie qu'au lot D3).
+    private suspend fun deliverRevecResult(start: GpxImportUiState.Loaded, result: RevecResult.Done) {
+        val current = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (current.track.points !== start.track.points) return
+        persistCurrentStateNow()
+            .onFailure { _writeFailure.value = WriteFailure.of(it) }
+            .onSuccess { _revecReady.value = result }
+    }
+
+    /** « Annuler » du dialogue de progression (fermeture par l'extérieur, retour système) : rien ne change. */
+    fun cancelMakeEditable() {
+        revecJob?.cancel()
+        _revecProgress.value = null
+    }
+
+    fun dismissRevecRefusal() {
+        _revecRefusal.value = null
+    }
+
+    fun dismissRevecFailure() {
+        _revecFailed.value = false
+    }
+
+    /** L'écran a remis le résultat à l'écran de création. */
+    fun consumeRevecReady() {
+        _revecReady.value = null
     }
 
     init {
@@ -621,6 +760,7 @@ class GpxImportViewModel internal constructor(
 
     private fun performClose() {
         estimationJob?.cancel()
+        revecJob?.cancel()
         _elevationEstimateOffer.value = false
         _uiState.value = GpxImportUiState.Idle
         _bivouacPoints.value = emptyList()
@@ -751,9 +891,17 @@ class GpxImportViewModel internal constructor(
      * normalisé comme au dialogue. Même précondition qu'[importGpx] : appelée quand rien n'est
      * ouvert (Idle ou Error) ; une trace ouverte serait remplacée sans confirmation, comme par
      * importGpx (question ouverte au rapport du lot A).
+     *
+     * Lot G2 : le résultat d'une revectorisation arrive aussi par ici, avec les bivouacs de la trace
+     * d'origine replacés ([bivouacTrackPointIndices], indices dans [track]) : nouvelle entrée de la
+     * banque, la trace ouverte (celle d'origine) est remplacée dans la session sans confirmation.
      */
-    fun openCreatedRoute(track: HikeTrack, name: String) =
-        loadNewTrack(saveAs = normalizedTrackName(name), origin = TrackLoadOrigin.CREATED_ROUTE) { track }
+    fun openCreatedRoute(track: HikeTrack, name: String, bivouacTrackPointIndices: List<Int> = emptyList()) =
+        loadNewTrack(
+            saveAs = normalizedTrackName(name),
+            origin = TrackLoadOrigin.CREATED_ROUTE,
+            bivouacTrackPointIndices = bivouacTrackPointIndices,
+        ) { track }
 
     /**
      * Corps commun d'[importGpx] et d'[openCreatedRoute]. [read] s'exécute hors du fil principal ;
@@ -761,7 +909,12 @@ class GpxImportViewModel internal constructor(
      * coroutine, avant de relâcher le verrou. [origin] (lot F2) décide de la proposition d'estimation
      * d'altitude, voir [shouldOfferElevationEstimate].
      */
-    private fun loadNewTrack(saveAs: String?, origin: TrackLoadOrigin, read: () -> HikeTrack) {
+    private fun loadNewTrack(
+        saveAs: String?,
+        origin: TrackLoadOrigin,
+        bivouacTrackPointIndices: List<Int> = emptyList(),
+        read: () -> HikeTrack,
+    ) {
         if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
             _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
             return
@@ -773,16 +926,21 @@ class GpxImportViewModel internal constructor(
         _elevationEstimateOffer.value = false
         viewModelScope.launch {
             try {
+                // Lot G2 : les bivouacs replacés d'une revectorisation ; aucun à l'import.
+                val bivouacs = bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         val track = read()
-                        // Aucun bivouac à l'import, donc aucune coupure : même appel que
-                        // computeTotalStats avec une liste vide.
-                        track to computeTotalStats(track.points, emptyList())
+                        // Sans bivouac (import), aucune coupure : même appel que computeTotalStats
+                        // avec une liste vide.
+                        track to computeTotalStats(track.points, bivouacs)
                     }
                 }
                 _uiState.value = result.fold(
-                    onSuccess = { (track, stats) -> GpxImportUiState.Loaded(track, stats) },
+                    onSuccess = { (track, stats) ->
+                        _bivouacPoints.value = bivouacs
+                        GpxImportUiState.Loaded(track, stats)
+                    },
                     onFailure = {
                         Log.e("GpxImportViewModel", "Échec de l'import GPX", it)
                         GpxImportUiState.Error(string(R.string.journal_error_track_unreadable))

@@ -1,8 +1,10 @@
 package com.bivouac.app.ui.gpximport
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -45,6 +47,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -89,8 +92,12 @@ import com.bivouac.app.gpximport.CloseConfirmationReason
 import com.bivouac.app.gpximport.GpxImportUiState
 import com.bivouac.app.gpximport.GpxImportViewModel
 import com.bivouac.app.gpximport.NameDialogPurpose
+import com.bivouac.app.route.BRouterEngine
 import com.bivouac.app.route.CreatedRouteRequest
 import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.revec.RevecResult
+import com.bivouac.app.ui.route.BRouterDialog
+import com.bivouac.app.ui.route.brouterDialogKind
 import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.ui.components.FullScreenEmptyState
 import com.bivouac.app.ui.components.TrackNameDialog
@@ -231,6 +238,9 @@ fun GpxImportScreen(
     // RIC-23 (lot D) : un parcours réédité, même patron : écrit puis ouvert par le ViewModel.
     pendingEditedRoute: EditedRouteRequest? = null,
     onPendingEditedRouteConsumed: () -> Unit = {},
+    // RIC-23 (lot G2) : le résultat de « Rendre la trace modifiable », session déjà écrite sur le
+    // disque : l'appelant le remet à l'écran de création (mode résultat) et l'y ouvre.
+    onMakeEditableReady: (RevecResult.Done) -> Unit = {},
     viewModel: GpxImportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -253,6 +263,11 @@ fun GpxImportScreen(
     val elevationEstimateOffer by viewModel.elevationEstimateOffer.collectAsStateWithLifecycle()
     val elevationEstimating by viewModel.elevationEstimating.collectAsStateWithLifecycle()
     val elevationEstimateFailed by viewModel.elevationEstimateFailed.collectAsStateWithLifecycle()
+    val revecIntro by viewModel.revecIntro.collectAsStateWithLifecycle()
+    val revecProgress by viewModel.revecProgress.collectAsStateWithLifecycle()
+    val revecRefusal by viewModel.revecRefusal.collectAsStateWithLifecycle()
+    val revecFailed by viewModel.revecFailed.collectAsStateWithLifecycle()
+    val revecReady by viewModel.revecReady.collectAsStateWithLifecycle()
 
     val selectedLayer by viewModel.selectedLayer.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
@@ -310,8 +325,19 @@ fun GpxImportScreen(
     LaunchedEffect(pendingCreatedRoute) {
         val request = pendingCreatedRoute ?: return@LaunchedEffect
         lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        viewModel.openCreatedRoute(request.track, request.name)
+        // Lot G2 : un résultat de revectorisation arrive avec ses bivouacs replacés ; la trace
+        // d'origine, ouverte ici, est alors remplacée (nouvelle entrée de la banque).
+        viewModel.openCreatedRoute(request.track, request.name, request.bivouacTrackPointIndices)
         onPendingCreatedRouteConsumed()
+    }
+
+    // RIC-23 (lot G2) : le résultat d'une revectorisation, une fois la session écrite : l'écran de
+    // création s'ouvre en mode résultat. Écran pas au premier plan : on attend d'y revenir.
+    LaunchedEffect(revecReady) {
+        val result = revecReady ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.consumeRevecReady()
+        onMakeEditableReady(result)
     }
 
     // RIC-23 (lot D) : même patron. L'entrée s'ouvre par le chemin d'un toucher sur sa ligne
@@ -565,6 +591,7 @@ fun GpxImportScreen(
                 isBanked = currentBankedId != null,
                 hasRouteAnchors = loaded.track.anchors != null,
                 onEditRouteClick = { viewModel.requestEditOpenRoute(onEditOpenRouteClick) },
+                onMakeEditableClick = viewModel::requestMakeEditable,
                 onEstimateElevationClick = viewModel::estimateElevation,
                 onCloseClick = viewModel::requestClose,
                 onSaveClick = viewModel::requestSave,
@@ -750,6 +777,71 @@ fun GpxImportScreen(
         )
     }
 
+    // RIC-23 (lot G2) : « Rendre la trace modifiable ». Dialogue d'entrée ; fermer par l'extérieur ou
+    // par le retour système vaut « Annuler ».
+    if (revecIntro) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissMakeEditable,
+            title = { Text(stringResource(R.string.planif_menu_make_editable)) },
+            text = { Text(stringResource(R.string.revec_intro_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::startMakeEditable) { Text(stringResource(R.string.revec_intro_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissMakeEditable) { Text(stringResource(R.string.common_cancel_button)) }
+            },
+        )
+    }
+
+    // Dialogue de progression : essai, tronçon i / N puis affinage j / M, barre déterminée de la
+    // phase en cours. Fermer par l'extérieur ou par le retour système vaut « Annuler » : rien ne change.
+    revecProgress?.let { progress ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelMakeEditable,
+            title = { Text(stringResource(R.string.revec_progress_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.revec_progress_trial, progress.attempt))
+                    if (progress.showsStepLine) {
+                        Text(stringResource(progress.stepLineRes, progress.done, progress.total))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::cancelMakeEditable) { Text(stringResource(R.string.common_cancel_button)) }
+            },
+        )
+    }
+
+    // BRouter absent, non liable, pas prêt ou carré manquant : les dialogues du lot B, tels quels.
+    revecRefusal?.let { refusal -> brouterDialogKind(refusal) }?.let { kind ->
+        BRouterDialog(
+            kind = kind,
+            onInstall = {
+                viewModel.dismissRevecRefusal()
+                startActivitySafely(context, BRouterEngine.storeIntent())
+            },
+            onOpenBRouter = {
+                viewModel.dismissRevecRefusal()
+                startActivitySafely(context, BRouterEngine.openSilentlyIntent())
+            },
+            onDismiss = viewModel::dismissRevecRefusal,
+        )
+    }
+
+    if (revecFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRevecFailure,
+            title = { Text(stringResource(R.string.planif_menu_make_editable)) },
+            text = { Text(stringResource(R.string.revec_failed_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissRevecFailure) { Text(stringResource(R.string.common_ok_button)) }
+            },
+        )
+    }
+
     // RIC-127 (suite) : popup plutôt qu'écran plein : voir la kdoc de bankOpenError.
     bankOpenError?.let { message ->
         AlertDialog(
@@ -764,6 +856,17 @@ fun GpxImportScreen(
 }
 
 private const val EXPORT_LOG_TAG = "GpxImportScreen"
+
+/** RIC-23 (lot G2) : lance [intent] (magasin, BRouter) sans jamais faire planter l'app. */
+private fun startActivitySafely(context: Context, intent: Intent) {
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Log.w(EXPORT_LOG_TAG, "Aucune activité pour l'intent BRouter", e) // i18n-ok : message de journal, jamais affiché
+    } catch (e: SecurityException) {
+        Log.w(EXPORT_LOG_TAG, "Intent BRouter refusé", e) // i18n-ok : message de journal, jamais affiché
+    }
+}
 
 // Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur d'un bouton flottant
 // étendu (56 dp) et l'écart de la colonne qui les empile (8 dp) quand les deux boutons de la

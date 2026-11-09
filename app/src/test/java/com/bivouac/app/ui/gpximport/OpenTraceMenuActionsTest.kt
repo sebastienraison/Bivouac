@@ -1,17 +1,40 @@
 package com.bivouac.app.ui.gpximport
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** RIC-23 (lot D3) : le menu ⋮ de la trace ouverte, avec ou sans « Modifier le parcours ». */
+/**
+ * RIC-23 (lot D3) : le menu ⋮ de la trace ouverte, avec ou sans « Modifier le parcours ». Lot G2 :
+ * « Rendre la trace modifiable » pour une trace sans points d'appui d'au moins deux points.
+ */
 class OpenTraceMenuActionsTest {
 
+    // Une trace avec points d'appui, pas (encore) modifiable par « Modifier le parcours ».
     private val ordinary = listOf(
         OpenTraceMenuAction.RENAME,
         OpenTraceMenuAction.DUPLICATE,
         OpenTraceMenuAction.EXPORT,
         OpenTraceMenuAction.DELETE,
     )
+
+    // Lot G2 : une trace sans points d'appui, d'au moins deux points.
+    private val withMakeEditable = listOf(
+        OpenTraceMenuAction.RENAME,
+        OpenTraceMenuAction.MAKE_EDITABLE,
+        OpenTraceMenuAction.DUPLICATE,
+        OpenTraceMenuAction.EXPORT,
+        OpenTraceMenuAction.DELETE,
+    )
+
+    private fun actions(
+        isBanked: Boolean,
+        hasRouteAnchors: Boolean,
+        elevationAvailable: Boolean = true,
+        nonFreeFeaturesDisabled: Boolean = false,
+        pointCount: Int = 2,
+    ) = openTraceMenuActions(isBanked, hasRouteAnchors, elevationAvailable, nonFreeFeaturesDisabled, pointCount)
 
     @Test
     fun aBankedRouteWithAnchorsGetsEditBetweenRenameAndDuplicate() {
@@ -23,38 +46,60 @@ class OpenTraceMenuActionsTest {
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
-            openTraceMenuActions(isBanked = true, hasRouteAnchors = true, elevationAvailable = true, nonFreeFeaturesDisabled = false),
+            actions(isBanked = true, hasRouteAnchors = true),
         )
     }
 
     @Test
-    fun aBankedTraceWithoutAnchorsKeepsItsMenu() {
-        assertEquals(ordinary, openTraceMenuActions(isBanked = true, hasRouteAnchors = false, elevationAvailable = true, nonFreeFeaturesDisabled = false))
-    }
-
-    @Test
     fun anImportedFileWithAnchorsIsNotOfferedEditUntilItIsBanked() {
-        assertEquals(ordinary, openTraceMenuActions(isBanked = false, hasRouteAnchors = true, elevationAvailable = true, nonFreeFeaturesDisabled = false))
+        assertEquals(ordinary, actions(isBanked = false, hasRouteAnchors = true))
+    }
+
+    // --- Lot G2 : « Rendre la trace modifiable » ---
+
+    @Test
+    fun makeEditableIsOfferedWithoutAnchorsBankedOrNotInPlaceOfEditRoute() {
+        assertEquals(withMakeEditable, actions(isBanked = true, hasRouteAnchors = false))
+        assertEquals(withMakeEditable, actions(isBanked = false, hasRouteAnchors = false))
+        assertEquals(withMakeEditable, actions(isBanked = false, hasRouteAnchors = false, pointCount = 5_000))
     }
 
     @Test
-    fun anImportedFileWithoutAnchorsKeepsItsMenu() {
-        assertEquals(ordinary, openTraceMenuActions(isBanked = false, hasRouteAnchors = false, elevationAvailable = true, nonFreeFeaturesDisabled = false))
+    fun makeEditableIsAbsentWithAnchors() {
+        assertFalse(OpenTraceMenuAction.MAKE_EDITABLE in actions(isBanked = true, hasRouteAnchors = true))
+        assertFalse(OpenTraceMenuAction.MAKE_EDITABLE in actions(isBanked = false, hasRouteAnchors = true))
+    }
+
+    @Test
+    fun makeEditableIsAbsentBelowTwoPoints() {
+        assertEquals(ordinary, actions(isBanked = false, hasRouteAnchors = false, pointCount = 1))
+        assertEquals(ordinary, actions(isBanked = true, hasRouteAnchors = false, pointCount = 0))
+    }
+
+    @Test
+    fun editRouteAndMakeEditableAreNeverTogether() {
+        for (banked in listOf(true, false)) {
+            for (anchors in listOf(true, false)) {
+                val a = actions(isBanked = banked, hasRouteAnchors = anchors, elevationAvailable = false)
+                assertFalse(OpenTraceMenuAction.EDIT_ROUTE in a && OpenTraceMenuAction.MAKE_EDITABLE in a)
+            }
+        }
     }
 
     // --- Lot F2 : « Estimer l'altitude » ---
 
     @Test
-    fun estimateIsOfferedWithoutUsableElevationWhenTheNonFreeSwitchIsOn() {
+    fun makeEditableComesBeforeEstimateWhichComesBeforeDuplicate() {
         assertEquals(
             listOf(
                 OpenTraceMenuAction.RENAME,
+                OpenTraceMenuAction.MAKE_EDITABLE,
                 OpenTraceMenuAction.ESTIMATE_ELEVATION,
                 OpenTraceMenuAction.DUPLICATE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
-            openTraceMenuActions(isBanked = false, hasRouteAnchors = false, elevationAvailable = false, nonFreeFeaturesDisabled = false),
+            actions(isBanked = false, hasRouteAnchors = false, elevationAvailable = false),
         )
     }
 
@@ -69,17 +114,19 @@ class OpenTraceMenuActionsTest {
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
-            openTraceMenuActions(isBanked = true, hasRouteAnchors = true, elevationAvailable = false, nonFreeFeaturesDisabled = false),
+            actions(isBanked = true, hasRouteAnchors = true, elevationAvailable = false),
         )
     }
 
     @Test
     fun estimateIsAbsentWithAUsableElevation() {
-        assertEquals(ordinary, openTraceMenuActions(isBanked = false, hasRouteAnchors = false, elevationAvailable = true, nonFreeFeaturesDisabled = false))
+        assertEquals(withMakeEditable, actions(isBanked = false, hasRouteAnchors = false, elevationAvailable = true))
     }
 
     @Test
     fun estimateIsAbsentWhenTheNonFreeSwitchIsOff() {
-        assertEquals(ordinary, openTraceMenuActions(isBanked = false, hasRouteAnchors = false, elevationAvailable = false, nonFreeFeaturesDisabled = true))
+        val a = actions(isBanked = false, hasRouteAnchors = false, elevationAvailable = false, nonFreeFeaturesDisabled = true)
+        assertEquals(withMakeEditable, a)
+        assertTrue("la revectorisation ne dépend pas du réglage non libre", OpenTraceMenuAction.MAKE_EDITABLE in a)
     }
 }

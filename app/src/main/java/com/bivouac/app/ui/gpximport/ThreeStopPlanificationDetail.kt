@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditRoad
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.WbSunny
@@ -109,6 +110,8 @@ internal fun ThreeStopPlanificationDetail(
     // RIC-23 (lot D3) : la trace en mémoire porte des points d'appui (un parcours créé dans Bivouac).
     hasRouteAnchors: Boolean,
     onEditRouteClick: () -> Unit,
+    // RIC-23 (lot G2) : « Rendre la trace modifiable » du menu ⋮ (trace sans points d'appui).
+    onMakeEditableClick: () -> Unit,
     // RIC-23 (lot F2) : « Estimer l'altitude » du menu ⋮ (trace sans altitude exploitable).
     onEstimateElevationClick: () -> Unit,
     onCloseClick: () -> Unit,
@@ -214,11 +217,13 @@ internal fun ThreeStopPlanificationDetail(
                             dirty = dirty,
                             isBanked = isBanked,
                             hasRouteAnchors = hasRouteAnchors,
+                            pointCount = track.points.size,
                             elevationAvailable = stats.elevationAvailable,
                             nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
                             onSaveClick = onSaveClick,
                             onRenameClick = onRenameClick,
                             onEditRouteClick = onEditRouteClick,
+                            onMakeEditableClick = onMakeEditableClick,
                             onEstimateElevationClick = onEstimateElevationClick,
                             onDuplicateClick = onDuplicateClick,
                             onDeleteClick = onDeleteClick,
@@ -302,7 +307,7 @@ internal fun ThreeStopPlanificationDetail(
 }
 
 /** RIC-23 (lot D3) : les entrées du menu ⋮ de la trace ouverte, dans l'ordre d'affichage. */
-internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, ESTIMATE_ELEVATION, DUPLICATE, EXPORT, DELETE }
+internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, ESTIMATE_ELEVATION, DUPLICATE, EXPORT, DELETE }
 
 /**
  * « Modifier le parcours » entre Renommer et Dupliquer, seulement si la trace ouverte est une entrée
@@ -313,15 +318,21 @@ internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, ESTIMATE_ELEVATION
  * Lot F2 : « Estimer l'altitude » vient juste après, tant que la trace ouverte n'a pas d'altitude
  * exploitable ([elevationAvailable] faux, critère de RIC-231) ET que l'interrupteur des fonctions non
  * libres est actif ([nonFreeFeaturesDisabled] faux).
+ *
+ * Lot G2 : « Rendre la trace modifiable » à la place de « Modifier le parcours » (les deux sont
+ * exclusifs), pour une trace SANS points d'appui et d'au moins deux points ([pointCount]), banquée
+ * ou non, que BRouter soit installé ou non (c'est la sonde qui le dira).
  */
 internal fun openTraceMenuActions(
     isBanked: Boolean,
     hasRouteAnchors: Boolean,
     elevationAvailable: Boolean,
     nonFreeFeaturesDisabled: Boolean,
+    pointCount: Int,
 ): List<OpenTraceMenuAction> = buildList {
     add(OpenTraceMenuAction.RENAME)
     if (isBanked && hasRouteAnchors) add(OpenTraceMenuAction.EDIT_ROUTE)
+    if (!hasRouteAnchors && pointCount >= 2) add(OpenTraceMenuAction.MAKE_EDITABLE)
     if (!elevationAvailable && !nonFreeFeaturesDisabled) add(OpenTraceMenuAction.ESTIMATE_ELEVATION)
     add(OpenTraceMenuAction.DUPLICATE)
     add(OpenTraceMenuAction.EXPORT)
@@ -337,11 +348,13 @@ private fun TrackActionsRow(
     dirty: Boolean,
     isBanked: Boolean,
     hasRouteAnchors: Boolean,
+    pointCount: Int,
     elevationAvailable: Boolean,
     nonFreeFeaturesDisabled: Boolean,
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
     onEditRouteClick: () -> Unit,
+    onMakeEditableClick: () -> Unit,
     onEstimateElevationClick: () -> Unit,
     onDuplicateClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -367,7 +380,7 @@ private fun TrackActionsRow(
                 Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.journal_detail_menu_description))
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                for (action in openTraceMenuActions(isBanked, hasRouteAnchors, elevationAvailable, nonFreeFeaturesDisabled)) {
+                for (action in openTraceMenuActions(isBanked, hasRouteAnchors, elevationAvailable, nonFreeFeaturesDisabled, pointCount)) {
                     when (action) {
                         OpenTraceMenuAction.RENAME -> DropdownMenuItem(
                             text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
@@ -379,6 +392,11 @@ private fun TrackActionsRow(
                             text = { Text(stringResource(R.string.route_edit_menu_item)) },
                             leadingIcon = { Icon(Icons.Default.EditRoad, contentDescription = null) },
                             onClick = { menuExpanded = false; onEditRouteClick() },
+                        )
+                        OpenTraceMenuAction.MAKE_EDITABLE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planif_menu_make_editable)) },
+                            leadingIcon = { Icon(Icons.Default.Route, contentDescription = null) },
+                            onClick = { menuExpanded = false; onMakeEditableClick() },
                         )
                         OpenTraceMenuAction.ESTIMATE_ELEVATION -> DropdownMenuItem(
                             text = { Text(stringResource(R.string.planif_menu_estimate_elevation)) },
