@@ -1,0 +1,308 @@
+package com.bivouac.app.route.revec
+
+import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.route.EngineAvailability
+import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.RoutePoint
+import com.bivouac.app.route.RoutingEngine
+import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.StraightLegBuilder
+import com.bivouac.app.route.straightLegGeometry
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * RIC-23 (lot G1) : le moteur de revectorisation face à un moteur de routage scripté par paire de
+ * points. Coordonnées inventées, sur l'équateur : 0,001 degré vaut environ 111,2 m. Aucun appel
+ * réel à BRouter.
+ */
+class RevectorizerTest {
+
+    private fun p(lat: Double, lon: Double) = TrackPoint(lat, lon, null, null)
+
+    /** [n] points alignés vers l'est, espacés de 0,001 degré. */
+    private fun line(n: Int) = (0 until n).map { p(0.0, it * 0.001) }
+
+    /** 11 points vers l'est puis 10 vers le nord : un coude à l'indice 10, gardé par Douglas-Peucker. */
+    private fun corner() = line(11) + (1..10).map { p(it * 0.001, 0.010) }
+
+    /**
+     * Faux moteur : retrouve les indices de la trace par les coordonnées (points distincts dans ces
+     * tests) et répond par [script]. Journalise les appels, le délai demandé, la concurrence ; chaque
+     * appel avance l'horloge de 12 ms (médiane du banc).
+     */
+    private class ScriptedEngine(
+        private val track: List<TrackPoint>,
+        private val clock: TestTimeSource = TestTimeSource(),
+        private val log: MutableList<Any> = mutableListOf(),
+        private val script: (Int, Int) -> RoutingResult,
+    ) : RoutingEngine {
+        val calls = mutableListOf<Pair<Int, Int>>()
+        val delays = mutableListOf<Int?>()
+        private var inFlight = 0
+        var maxInFlight = 0
+
+        override fun bind() = EngineAvailability.BOUND
+
+        override fun unbind() = Unit
+
+        override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+            val a = indexOf(from)
+            val b = indexOf(to)
+            calls += a to b
+            delays += maxRunningSeconds
+            log += "call $a-$b"
+            inFlight++
+            maxInFlight = max(maxInFlight, inFlight)
+            yield()
+            clock += 12.milliseconds
+            inFlight--
+            return script(a, b)
+        }
+
+        private fun indexOf(r: RoutePoint) = track.indexOfFirst { it.latitude == r.latitude && it.longitude == r.longitude }.also { check(it >= 0) }
+    }
+
+    private fun follow(track: List<TrackPoint>, a: Int, b: Int) = RoutingResult.Success(track.subList(a, b + 1).toList())
+
+    /** Le recalcul suit l'origine sauf son milieu, décalé de 0,002 degré (~222 m) : il diverge toujours. */
+    private fun bumped(track: List<TrackPoint>, a: Int, b: Int): RoutingResult {
+        val rec = track.subList(a, b + 1).toMutableList()
+        if (b - a >= 2) {
+            val m = (b - a) / 2
+            rec[m] = p(rec[m].latitude + 0.002, rec[m].longitude)
+        } else {
+            rec.add(1, p(track[a].latitude + 0.002, (track[a].longitude + track[b].longitude) / 2))
+        }
+        return RoutingResult.Success(rec)
+    }
+
+    private fun revectorizer(engine: RoutingEngine, clock: TestTimeSource = TestTimeSource()) =
+        Revectorizer(engine, StraightLegBuilder.WITHOUT_MODEL, clock)
+
+    private fun run(engine: RoutingEngine, track: List<TrackPoint>, clock: TestTimeSource = TestTimeSource(), events: MutableList<Any> = mutableListOf()) =
+        runBlocking { revectorizer(engine, clock).revectorize(HikeTrack("trace", track)) { events += it } }
+
+    private fun done(result: RevecResult) = result as RevecResult.Done
+
+    // --- Tronçon par tronçon ---
+
+    @Test
+    fun anAcceptedLegKeepsTheRecalcAndASingleAttemptIsEnough() {
+        val track = line(21)
+        val engine = ScriptedEngine(track) { a, b -> follow(track, a, b) }
+        val r = done(run(engine, track))
+        assertEquals(listOf(0 to 20), engine.calls)
+        assertEquals(listOf(RevecLeg(LegMode.TRAILS, track)), r.legs)
+        assertEquals(listOf(RoutePoint(0.0, 0.0), RoutePoint(0.0, 0.020)), r.points)
+        assertEquals(1, r.summary.attempts.size)
+        assertEquals(1, r.summary.chosenAttempt)
+        assertEquals(0, r.summary.straightLegCount)
+        assertEquals(0.0, r.summary.straightSharePercent, 0.0)
+        assertEquals(2, r.summary.anchorCount)
+        assertEquals(1, r.summary.callCount)
+    }
+
+    @Test
+    fun aDivergentLegIsZoomedThenAcceptedAroundAStraightMiddle() {
+        val track = line(21)
+        val clock = TestTimeSource()
+        val engine = ScriptedEngine(track, clock) { a, b ->
+            if (a == 0 && b == 20) {
+                RoutingResult.Success(track.toMutableList().also { it[10] = p(0.002, 0.010) })
+            } else {
+                follow(track, a, b)
+            }
+        }
+        val r = done(run(engine, track, clock))
+        assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT, LegMode.TRAILS), r.legs.map { it.mode })
+        assertEquals(listOf(0, 9, 11, 20).map { RoutePoint(track[it].latitude, track[it].longitude) }, r.points)
+        assertEquals(track.subList(0, 10), r.legs[0].points)
+        assertEquals(straightLegGeometry(r.points[1], r.points[2]), r.legs[1].points)
+        assertEquals(track.subList(11, 21), r.legs[2].points)
+        // Une part droite non nulle : l'essai 2 a lieu ; même découpe, essai 1 gardé à égalité.
+        assertEquals(listOf(0 to 20, 0 to 9, 11 to 20, 0 to 20, 0 to 9, 11 to 20), engine.calls)
+        assertEquals(2, r.summary.attempts.size)
+        assertEquals(1, r.summary.chosenAttempt)
+        assertEquals(1, r.summary.straightLegCount)
+        assertEquals(10.0, r.summary.straightSharePercent, 1e-9)
+        assertEquals(4, r.summary.anchorCount)
+        assertEquals(6, r.summary.callCount)
+        assertEquals(listOf(3, 3), r.summary.attempts.map { it.callCount })
+        assertEquals(72.milliseconds, r.summary.duration)
+        assertEquals(36.milliseconds, r.summary.attempts[0].duration)
+        // Directement consommable par l'écran de création.
+        val draft = r.toDraft()
+        assertTrue(draft.isComplete)
+        assertEquals(r.points, draft.points)
+        assertNotNull(draft.toHikeTrack("x")?.anchors)
+    }
+
+    @Test
+    fun aLegStillDivergentAfterTwoPassesEndsStraight() {
+        val track = line(41)
+        val events = mutableListOf<Any>()
+        val engine = ScriptedEngine(track) { a, b -> bumped(track, a, b) }
+        val r = done(run(engine, track, events = events))
+        // Passe 0 : [0, 40] ; passe 1 : [0, 19] et [21, 40] ; passe 2 : [0, 8], [10, 19], [21, 29], [31, 40].
+        assertEquals(
+            listOf(0 to 40, 0 to 19, 0 to 8, 10 to 19, 21 to 40, 21 to 29, 31 to 40),
+            engine.calls.take(7),
+        )
+        assertTrue(r.legs.all { it.mode == LegMode.STRAIGHT })
+        assertEquals(listOf(0, 8, 10, 19, 21, 29, 31, 40).map { RoutePoint(track[it].latitude, track[it].longitude) }, r.points)
+        assertEquals(100.0, r.summary.straightSharePercent, 1e-9)
+        assertEquals(7, r.summary.attempts[0].callCount)
+        // Six appels de zoom, le maximum annoncé.
+        val refining = events.filterIsInstance<RevecEvent.Refining>().filter { it.attempt == 1 }
+        assertEquals((0..6).map { RevecEvent.Refining(1, it, 6) }, refining)
+    }
+
+    @Test
+    fun aFailedLegGoesStraightWithoutZoom() {
+        val track = line(21)
+        for (failure in listOf(RoutingResult.OtherError("pass1 timeout after 20 seconds"), RoutingResult.Success(listOf(track[0])))) {
+            val events = mutableListOf<Any>()
+            val engine = ScriptedEngine(track) { _, _ -> failure }
+            val r = done(run(engine, track, events = events))
+            assertEquals(listOf(RevecLeg(LegMode.STRAIGHT, straightLegGeometry(r.points[0], r.points[1]))), r.legs)
+            // Un appel par essai, aucun zoom.
+            assertEquals(listOf(0 to 20, 0 to 20), engine.calls)
+            assertTrue(events.filterIsInstance<RevecEvent.Refining>().all { it.done == 0 })
+            assertEquals(100.0, r.summary.straightSharePercent, 1e-9)
+        }
+    }
+
+    // --- Abandon ---
+
+    @Test
+    fun aProbeRefusalAbortsWithoutAnyOtherCall() {
+        val track = corner()
+        for (refusal in listOf(RoutingResult.NotInstalled, RoutingResult.NotReady, RoutingResult.MissingTile("E0_N0"))) {
+            val engine = ScriptedEngine(track) { _, _ -> refusal }
+            assertEquals(RevecResult.Aborted(refusal), run(engine, track))
+            assertEquals(1, engine.calls.size)
+        }
+    }
+
+    @Test
+    fun aMissingTileInTheMiddleOfTheSeriesAbortsEverything() {
+        val track = corner()
+        val engine = ScriptedEngine(track) { a, b -> if (a == 10) RoutingResult.MissingTile("E0_N0") else follow(track, a, b) }
+        assertEquals(RevecResult.Aborted(RoutingResult.MissingTile("E0_N0")), run(engine, track))
+        assertEquals(listOf(0 to 10, 10 to 20), engine.calls)
+    }
+
+    @Test
+    fun aMissingTileDuringTheZoomAbortsToo() {
+        val track = line(21)
+        val engine = ScriptedEngine(track) { a, b ->
+            when {
+                a == 0 && b == 20 -> RoutingResult.Success(track.toMutableList().also { it[10] = p(0.002, 0.010) })
+                a == 11 -> RoutingResult.MissingTile("E0_N0")
+                else -> follow(track, a, b)
+            }
+        }
+        assertEquals(RevecResult.Aborted(RoutingResult.MissingTile("E0_N0")), run(engine, track))
+        assertEquals(listOf(0 to 20, 0 to 9, 11 to 20), engine.calls)
+    }
+
+    // --- Deux essais ---
+
+    @Test
+    fun theSecondAttemptWinsWithALowerStraightShare() {
+        // Rampe inventée culminant à ~40 m au point 10 : ignorée à 50 m (un tronçon), gardée à 25 m (deux).
+        val track = (0..20).map { p(0.000036 * min(it, 20 - it), it * 0.001) }
+        val engine = ScriptedEngine(track) { a, b -> if (a == 0 && b == 20) RoutingResult.OtherError("x") else follow(track, a, b) }
+        val r = done(run(engine, track))
+        assertEquals(listOf(0 to 20, 0 to 10, 10 to 20), engine.calls)
+        assertEquals(2, r.summary.chosenAttempt)
+        assertEquals(listOf(100.0, 0.0), r.summary.attempts.map { it.straightSharePercent })
+        assertEquals(listOf(50.0, 25.0), r.summary.attempts.map { it.toleranceMeters })
+        assertEquals(listOf(LegMode.TRAILS, LegMode.TRAILS), r.legs.map { it.mode })
+        assertEquals(3, r.summary.anchorCount)
+        assertEquals(3, r.summary.callCount)
+    }
+
+    private fun stats(attempt: Int, share: Double, anchors: Int) = RevecAttemptStats(attempt, 0.0, 0, share, anchors, 0, Duration.ZERO)
+
+    @Test
+    fun selectionLowerShareThenFewerAnchorsWithinOnePoint() {
+        val a = stats(1, 10.0, 6)
+        assertEquals(2, preferredAttempt(a, stats(2, 5.0, 9)).attempt) // part nettement plus faible
+        assertEquals(1, preferredAttempt(a, stats(2, 12.0, 2)).attempt) // part nettement plus forte
+        assertEquals(2, preferredAttempt(a, stats(2, 10.8, 4)).attempt) // égalité à 1 point : moins de points
+        assertEquals(1, preferredAttempt(a, stats(2, 9.0, 8)).attempt) // égalité à 1 point (borne comprise) : moins de points
+        assertEquals(2, preferredAttempt(a, stats(2, 9.5, 6)).attempt) // même nombre : la part la plus faible
+        assertEquals(1, preferredAttempt(a, stats(2, 10.0, 6)).attempt) // tout égal : l'essai 1
+    }
+
+    // --- Appels, annulation, événements ---
+
+    @Test
+    fun everyCallAsksTwentySecondsAndCallsAreSequential() {
+        val track = line(41)
+        val engine = ScriptedEngine(track) { a, b -> bumped(track, a, b) }
+        run(engine, track)
+        assertEquals(14, engine.delays.size)
+        assertTrue(engine.delays.all { it == 20 })
+        assertEquals(1, engine.maxInFlight)
+    }
+
+    @Test
+    fun cancellingBetweenTwoCallsStopsWithoutResult() = runBlocking {
+        val track = corner()
+        val engine = ScriptedEngine(track) { a, b -> follow(track, a, b) }
+        var result: RevecResult? = null
+        val job = launch {
+            val self = coroutineContext[Job]!!
+            result = revectorizer(engine).revectorize(HikeTrack("trace", track)) { e ->
+                if (e is RevecEvent.BaseLeg && e.index == 2) self.cancel()
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf(0 to 10), engine.calls)
+        assertNull(result)
+    }
+
+    @Test
+    fun nIsKnownBeforeTheFirstCallAndMAfterPhaseOne() {
+        val track = corner().toMutableList()
+        val log = mutableListOf<Any>()
+        // Le premier tronçon diverge (bosse au point 5), le second est accepté.
+        val engine = ScriptedEngine(track, log = log) { a, b ->
+            if (a == 0 && b == 10) RoutingResult.Success(track.subList(0, 11).toMutableList().also { it[5] = p(0.002, 0.005) }) else follow(track, a, b)
+        }
+        runBlocking { revectorizer(engine).revectorize(HikeTrack("trace", track)) { log += it } }
+        val attempt1 = log.takeWhile { it != RevecEvent.AttemptStarted(2, SECOND_TOLERANCE_METERS) }
+        assertEquals(
+            listOf(
+                RevecEvent.AttemptStarted(1, FIRST_TOLERANCE_METERS),
+                RevecEvent.BaseLeg(1, 1, 2),
+                "call 0-10",
+                RevecEvent.BaseLeg(1, 2, 2),
+                "call 10-20",
+                RevecEvent.Refining(1, 0, 6),
+                RevecEvent.Refining(1, 1, 6),
+                "call 0-4",
+                RevecEvent.Refining(1, 2, 6),
+                "call 6-10",
+            ),
+            attempt1,
+        )
+    }
+}
