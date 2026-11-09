@@ -1,12 +1,14 @@
 package com.bivouac.app.ui.route
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.saveable.listSaver
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
 import com.bivouac.app.route.revec.RevecLevel
-import com.bivouac.app.route.revec.RevecSummaryLine
+import com.bivouac.app.R
+import com.bivouac.app.route.RevecLevelChoice
 
 /** RIC-23 : le mode d'édition en cours : l'appui court suivant donne une position. */
 internal sealed interface RouteEditMode {
@@ -123,17 +125,58 @@ internal fun nextShownMissingElevationLegs(previous: Int, total: TrackStats?, mi
  */
 internal fun deleteDetailApplies(draft: RouteDraft, pointIndex: Int): Boolean = pointIndex in 1 until draft.points.lastIndex
 
-/** Lot G2 : ce que dit le bilan du mode résultat. */
-internal sealed interface RevecSummaryMessage {
-    /** Aucun tronçon droit : `revec_result_none`. */
-    data object None : RevecSummaryMessage
+/** Lot L : le mode de l'écran, pour la disquette et le dialogue de fermeture. */
+internal enum class RouteScreenKind { CREATE, EDIT, RESULT }
 
-    /** `revec_result_summary`, au pluriel de [count] ; [sharePercent] est la part arrondie à l'entier. */
-    data class Straight(val count: Int, val sharePercent: Int) : RevecSummaryMessage
+/**
+ * Lot L : l'état de la disquette du panneau. [active] : au moins deux points, aucun tronçon en calcul,
+ * aucun mode en cours (les conditions de l'ancien « Parcours terminé »). [highlighted] (orange) : active
+ * et quelque chose à enregistrer, soit toujours en création et en mode résultat, et en modification
+ * seulement après une modification réelle ([modified]).
+ */
+internal data class SaveIconState(val active: Boolean, val highlighted: Boolean)
+
+internal fun saveIconState(kind: RouteScreenKind, pointCount: Int, isComputing: Boolean, modeActive: Boolean, modified: Boolean): SaveIconState {
+    val active = pointCount >= 2 && !isComputing && !modeActive
+    val somethingToSave = kind != RouteScreenKind.EDIT || modified
+    return SaveIconState(active, active && somethingToSave)
 }
 
-internal fun revecSummaryMessage(summary: RevecSummaryLine): RevecSummaryMessage =
-    if (summary.isNone) RevecSummaryMessage.None else RevecSummaryMessage.Straight(summary.straightLegCount, summary.roundedSharePercent)
+/**
+ * Lot L : la forme du dialogue de fermeture : titre et corps (ceux de la Planification : modification
+ * `messages_dirty_*`, création et résultat `messages_never_saved_*`) et présence d'« Enregistrer »
+ * (seulement si la disquette est active).
+ */
+internal data class QuitDialogShape(@StringRes val title: Int, @StringRes val body: Int, val showSave: Boolean)
+
+internal fun quitDialogShape(kind: RouteScreenKind, saveActive: Boolean): QuitDialogShape =
+    if (kind == RouteScreenKind.EDIT) {
+        QuitDialogShape(R.string.messages_dirty_title, R.string.messages_dirty_body, saveActive)
+    } else {
+        QuitDialogShape(R.string.messages_never_saved_title, R.string.messages_never_saved_body, saveActive)
+    }
+
+/** Lot L : l'unique ligne de contexte du panneau, sous le séparateur. */
+internal sealed interface ContextLine {
+    /** Un mode (insérer, déplacer) : son texte et « Annuler ». */
+    data class Mode(val mode: RouteEditMode) : ContextLine
+
+    /** Le choix du suivi : libellé et sélecteur à deux segments. */
+    data class Choice(val choice: RevecLevelChoice) : ContextLine
+
+    /** Boucle non fermée : l'aide. */
+    data object Hint : ContextLine
+
+    /** Boucle fermée, sans choix : ni ligne ni séparateur. */
+    data object None : ContextLine
+}
+
+internal fun contextLine(mode: RouteEditMode, choice: RevecLevelChoice?, isLoop: Boolean): ContextLine = when {
+    mode != RouteEditMode.None -> ContextLine.Mode(mode)
+    choice != null -> ContextLine.Choice(choice)
+    !isLoop -> ContextLine.Hint
+    else -> ContextLine.None
+}
 
 /** Lot J : l'autre niveau à proposer à la bascule de la barre du bas, null s'il n'y en a pas (un seul niveau). */
 internal fun otherRevecLevel(levels: List<RevecLevel>, shown: RevecLevel): RevecLevel? = levels.firstOrNull { it != shown }

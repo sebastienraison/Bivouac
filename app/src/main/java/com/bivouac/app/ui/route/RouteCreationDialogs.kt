@@ -5,6 +5,7 @@ import android.view.Gravity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocation
 import androidx.compose.material.icons.filled.Delete
@@ -186,25 +187,33 @@ internal fun PointMenuDialog(
 }
 
 /**
- * « Abandonner le parcours ? » : la croix ou le retour système, avec au moins un point posé. En mode
- * modification, « Abandonner les modifications ? » ([titleRes], [bodyRes]) après une modification réelle.
+ * Lot L : la croix ou le retour système avec quelque chose à perdre : le dialogue de fermeture de la
+ * Planification (reproduit, pas extrait : le sien reste intact dans GpxImportScreen). « Enregistrer » en
+ * confirmation seulement si [shape] le montre ; puis « Annuler » et « Ne pas enregistrer » en `error`.
  */
 @Composable
-internal fun QuitDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    @StringRes titleRes: Int = R.string.route_quit_dialog_title,
-    @StringRes bodyRes: Int = R.string.route_quit_dialog_body,
+internal fun QuitConfirmationDialog(
+    shape: QuitDialogShape,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onDiscard: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(titleRes)) },
-        text = { Text(stringResource(bodyRes)) },
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(shape.title)) },
+        text = { Text(stringResource(shape.body)) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.route_quit_dialog_confirm)) }
+            if (shape.showSave) {
+                TextButton(onClick = onSave) { Text(stringResource(R.string.common_save_button)) }
+            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel_button)) }
+            Row {
+                TextButton(onClick = onCancel) { Text(stringResource(R.string.common_cancel_button)) }
+                TextButton(onClick = onDiscard) {
+                    Text(stringResource(R.string.journal_msg_discard_button), color = MaterialTheme.colorScheme.error)
+                }
+            }
         },
     )
 }

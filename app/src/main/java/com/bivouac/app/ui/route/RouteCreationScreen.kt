@@ -6,15 +6,9 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -71,10 +67,14 @@ import com.bivouac.app.ui.map.MapLayer
  * Lot G2, mode résultat ([RouteCreationViewModel.revecMode]) : troisième mode du même écran, ouvert
  * sur le résultat d'une revectorisation ([pendingRevecResult], boîte aux lettres de MainActivity,
  * consommée une fois). Il se comporte comme la modification (titre, « Enregistrer », abandon), avec
- * la trace d'origine en gris et un bilan dans la barre du bas ; « Enregistrer » passe par le dialogue
+ * la trace d'origine en gris ; « Enregistrer » passe par le dialogue
  * de nommage, prérempli, puis [onRouteDone] crée une NOUVELLE entrée de la banque, bivouacs replacés.
  *
- * Lot I : quand le résultat porte deux niveaux, un sélecteur au-dessus de la barre du bas bascule de
+ * Lot L : un seul panneau en bas ([RouteCreationPanel]) remplace la carte de titre, le cartouche inversé et le
+ * bouton « Parcours terminé » ; la disquette enregistre, la croix ouvre le dialogue de fermeture de la
+ * Planification quand il y a quelque chose à perdre.
+ *
+ * Lot I : quand le résultat porte deux niveaux, le sélecteur du panneau du bas bascule de
  * l'un à l'autre tant que le brouillon n'a pas été modifié ; « Enregistrer » enregistre le niveau
  * affiché. Après la mort du processus, seul le brouillon affiché revient, sans sélecteur.
  */
@@ -141,18 +141,17 @@ fun RouteCreationScreen(
         }
         if (pendingRevecResult != null) onPendingRevecResultConsumed()
     }
-    // Le bilan s'affiche une fois, jusqu'à la première action de l'utilisateur.
-    var revecSummaryDismissed by rememberSaveable { mutableStateOf(false) }
-    fun dismissRevecSummary() {
-        revecSummaryDismissed = true
-    }
-
     // Mode modification : le parcours entre dans le cadre une seule fois (le drapeau survit à la
     // rotation et à la mort du processus : la position de la carte, ensuite, est celle de l'utilisateur).
     var editFitted by rememberSaveable { mutableStateOf(false) }
+    // Lot L : le cadrage attend la mesure du panneau, pour se faire au-dessus de lui.
     val editLoaded = state.edit != null
-    LaunchedEffect(editLoaded) {
-        if (editLoaded && !editFitted) {
+    var panelTopPx by remember { mutableIntStateOf(0) }
+    var boxTopPx by remember { mutableIntStateOf(0) }
+    val visibleMapHeightPx = if (panelTopPx > boxTopPx) panelTopPx - boxTopPx else Int.MAX_VALUE
+    val panelMeasured = visibleMapHeightPx != Int.MAX_VALUE
+    LaunchedEffect(editLoaded, panelMeasured) {
+        if (editLoaded && panelMeasured && !editFitted) {
             editFitted = true
             recenterSignal++
         }
@@ -194,8 +193,14 @@ fun RouteCreationScreen(
         if (launchSafely(context, intent)) awaitingBRouterReturn = true
     }
 
+    val kind = when {
+        isEditing -> RouteScreenKind.EDIT
+        isRevec -> RouteScreenKind.RESULT
+        else -> RouteScreenKind.CREATE
+    }
+    val saveState = saveIconState(kind, draft.points.size, draft.isComputing, mode != RouteEditMode.None, state.edit?.modified == true)
+
     fun requestQuit() {
-        dismissRevecSummary()
         if (needsQuitConfirmation(editsExisting, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
     }
 
@@ -220,7 +225,6 @@ fun RouteCreationScreen(
     }
 
     fun finish() {
-        dismissRevecSummary()
         // Un tronçon en échec : le bouton rouvre le dialogue de cette erreur au lieu du nommage.
         val failure = FailureQueue.firstFailure(draft)
         when {
@@ -269,7 +273,6 @@ fun RouteCreationScreen(
 
     val callbacks = RouteMapCallbacks(
         onShortPress = { location, action ->
-            dismissRevecSummary()
             when (val m = mode) {
                 is RouteEditMode.Insert -> {
                     viewModel.insertPoint(m.legIndex, location)
@@ -289,7 +292,6 @@ fun RouteCreationScreen(
             }
         },
         onLongPress = { target ->
-            dismissRevecSummary()
             if (mode == RouteEditMode.None) {
                 when (target) {
                     is LongPressTarget.Point -> menu = RouteMenu.Point(target.index)
@@ -307,7 +309,12 @@ fun RouteCreationScreen(
         else -> null
     }
 
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onGloballyPositioned { boxTopPx = it.positionInRoot().y.toInt() },
+    ) {
         val loaded = start
         if (loaded != null) {
             RouteCreationMap(
@@ -318,25 +325,11 @@ fun RouteCreationScreen(
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
                 initialPosition = loaded.position,
-                attributionTopInset = RouteTopBarClearance,
+                attributionTopInset = 0.dp,
                 callbacks = callbacks,
+                visibleHeightPx = visibleMapHeightPx,
             )
         }
-
-        RouteTopBar(
-            title = if (editsExisting) R.string.route_edit_title else R.string.route_create_title,
-            stats = shownStats,
-            missingElevationLegs = shownMissingElevationLegs,
-            pointCount = draft.points.size,
-            isLoop = draft.isLoop,
-            undoEnabled = state.canUndo && mode == RouteEditMode.None,
-            onQuit = ::requestQuit,
-            onUndo = {
-                dismissRevecSummary()
-                viewModel.undo()
-            },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-        )
 
         MapControls(
             selectedLayer = selectedLayer,
@@ -344,58 +337,26 @@ fun RouteCreationScreen(
             recenterEnabled = draft.points.isNotEmpty(),
             onRecenterClick = { recenterSignal++ },
             nonFreeFeaturesDisabled = nonFreeDisabled,
-            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = RouteTopBarClearance + 4.dp, end = 12.dp),
+            modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 12.dp),
         )
 
-        Column(
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.End,
-        ) {
-            // Un mode remplace l'aide. L'aide parle d'appui court qui pose un point : sans objet sur une boucle fermée (Q46).
-            when (val m = mode) {
-                is RouteEditMode.Insert -> RouteBottomBar(
-                    text = stringResource(R.string.route_insert_mode_text),
-                    icon = modeIcon(m),
-                    onCancel = { mode = RouteEditMode.None },
-                )
-                is RouteEditMode.Move -> RouteBottomBar(
-                    text = stringResource(R.string.route_move_mode_text),
-                    icon = modeIcon(m),
-                    onCancel = { mode = RouteEditMode.None },
-                )
-                RouteEditMode.None -> {
-                    val summary = state.revecSummary
-                    val choice = state.revecChoice
-                    val other = choice?.let { otherRevecLevel(it.levels, it.shown) }
-                    when {
-                        // Lot J : deux variantes, brouillon pas encore modifié : la barre porte le niveau affiché,
-                        // le bilan et l'icône de bascule, et reste là tant que le choix existe.
-                        choice != null && summary != null && other != null ->
-                            RouteBottomBar(
-                                text = revecLevelBarText(choice.shown, summary),
-                                icon = null,
-                                onCancel = null,
-                                action = ActionIcon(Icons.Default.SwapHoriz, R.string.revec_level_swap_description) {
-                                    viewModel.selectRevecLevel(other)
-                                },
-                            )
-                        // Lot G2 : le bilan prend la place de l'aide jusqu'à la première action.
-                        summary != null && !revecSummaryDismissed ->
-                            RouteBottomBar(text = revecSummaryText(summary), icon = null, onCancel = null)
-                        !draft.isLoop ->
-                            RouteBottomBar(text = stringResource(R.string.route_create_hint), icon = null, onCancel = null)
-                    }
-                }
-            }
-            if (draft.points.size >= 2) {
-                Spacer(Modifier.height(12.dp))
-                RouteFinishButton(
-                    label = if (editsExisting) R.string.common_save_button else R.string.route_create_finish_button,
-                    enabled = !draft.isComputing && mode == RouteEditMode.None,
-                    onClick = ::finish,
-                )
-            }
-        }
+        RouteCreationPanel(
+            title = if (editsExisting) R.string.route_edit_title else R.string.route_create_title,
+            stats = shownStats,
+            missingElevationLegs = shownMissingElevationLegs,
+            pointCount = draft.points.size,
+            isLoop = draft.isLoop,
+            save = saveState,
+            undoEnabled = state.canUndo && mode == RouteEditMode.None,
+            context = contextLine(mode, state.revecChoice, draft.isLoop),
+            onSave = ::finish,
+            onUndo = viewModel::undo,
+            onQuit = ::requestQuit,
+            onCancelMode = { mode = RouteEditMode.None },
+            onSelectLevel = { viewModel.selectRevecLevel(it) },
+            onTopMeasured = { panelTopPx = it },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
     }
 
     // --- Dialogues : BRouter d'abord (un seul à la fois), puis les autres ---
@@ -444,11 +405,17 @@ fun RouteCreationScreen(
     }
 
     if (showQuitDialog) {
-        QuitDialog(
-            onConfirm = { showQuitDialog = false; onClose() },
-            onDismiss = { showQuitDialog = false },
-            titleRes = if (editsExisting) R.string.route_edit_quit_dialog_title else R.string.route_quit_dialog_title,
-            bodyRes = if (editsExisting) R.string.route_edit_quit_dialog_body else R.string.route_quit_dialog_body,
+        QuitConfirmationDialog(
+            shape = quitDialogShape(kind, saveState.active),
+            onSave = {
+                showQuitDialog = false
+                finish()
+            },
+            onCancel = { showQuitDialog = false },
+            onDiscard = {
+                showQuitDialog = false
+                onClose()
+            },
         )
         return
     }

@@ -20,7 +20,6 @@ import com.bivouac.app.route.revec.RevecOrigin
 import com.bivouac.app.route.revec.RevecOriginSource
 import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.route.revec.RevecSummary
-import com.bivouac.app.route.revec.RevecSummaryLine
 import com.bivouac.app.route.revec.RevecVariant
 import com.bivouac.app.route.revec.SessionRevecOriginSource
 import kotlin.time.Duration
@@ -126,8 +125,6 @@ class RouteCreationViewModelRevecTest {
         assertEquals("trace d'origine lue dans la session", originTrack.points, s.originTrack)
         assertEquals(listOf(originTrack.points[1]), s.edit!!.bivouacs)
         assertFalse("pas de modification à l'ouverture", s.edit!!.modified)
-        assertEquals(RevecSummaryLine(1, 41.6), s.revecSummary)
-        assertEquals(42, s.revecSummary!!.roundedSharePercent)
         // Lot F1 : le tronçon droit sans altitude est compté comme en création.
         assertEquals(1, s.missingElevationLegs)
         assertEquals(1, source.opened)
@@ -229,7 +226,6 @@ class RouteCreationViewModelRevecTest {
         assertEquals(originTrack.points, s.originTrack)
         assertEquals(listOf(originTrack.points[1]), s.edit!!.bivouacs)
         assertTrue("comparé au résultat d'origine", s.edit!!.modified)
-        assertEquals("le bilan survit dans le handle", RevecSummaryLine(1, 41.6), s.revecSummary)
     }
 
     @Test
@@ -282,7 +278,6 @@ class RouteCreationViewModelRevecTest {
         val s = vm.state.value
         assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.TRAILS), s.revecChoice)
         assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), s.draft.legs.map { it.mode })
-        assertEquals(RevecSummaryLine(1, 41.6), s.revecSummary)
         assertFalse("déjà affiché", vm.selectRevecLevel(RevecLevel.TRAILS))
         assertEquals(0, engine.calls)
     }
@@ -301,7 +296,6 @@ class RouteCreationViewModelRevecTest {
         assertTrue(s.draft.isComplete)
         assertFalse("pile d'annulation vide", s.canUndo)
         assertFalse("comparé à la variante affichée : pas modifié", s.edit!!.modified)
-        assertEquals(RevecSummaryLine(2, 100.0), s.revecSummary)
         assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.CLOSE), s.revecChoice)
         assertEquals("trace d'origine gardée", originTrack.points, s.originTrack)
         assertEquals("bivouacs gardés", listOf(originTrack.points[1]), s.edit!!.bivouacs)
@@ -310,7 +304,6 @@ class RouteCreationViewModelRevecTest {
         assertTrue(vm.selectRevecLevel(RevecLevel.TRAILS))
         idle()
         assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
-        assertEquals(RevecSummaryLine(1, 41.6), vm.state.value.revecSummary)
         assertEquals(0, engine.calls)
     }
 
@@ -338,7 +331,6 @@ class RouteCreationViewModelRevecTest {
         idle()
         assertFalse(vm.state.value.canUndo)
         assertEquals(RevecLevelChoice(listOf(RevecLevel.CLOSE, RevecLevel.TRAILS), RevecLevel.CLOSE), vm.state.value.revecChoice)
-        assertEquals(RevecSummaryLine(2, 100.0), vm.state.value.revecSummary)
         assertTrue(vm.selectRevecLevel(RevecLevel.TRAILS))
         idle()
         assertEquals(listOf(LegMode.TRAILS, LegMode.STRAIGHT), vm.state.value.draft.legs.map { it.mode })
@@ -376,7 +368,6 @@ class RouteCreationViewModelRevecTest {
         val s = restored.state.value
         assertFalse(restored.awaitsRevecResult)
         assertEquals("le niveau affiché à la mort", listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), s.draft.legs.map { it.mode })
-        assertEquals(RevecSummaryLine(2, 100.0), s.revecSummary)
         assertFalse("base de comparaison : la variante affichée", s.edit!!.modified)
         assertNull("l'autre variante est perdue, pas de sélecteur", s.revecChoice)
         assertFalse(restored.selectRevecLevel(RevecLevel.TRAILS))

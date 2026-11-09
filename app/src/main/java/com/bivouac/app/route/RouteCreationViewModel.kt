@@ -16,7 +16,6 @@ import com.bivouac.app.route.revec.RevecOrigin
 import com.bivouac.app.route.revec.RevecOriginSource
 import com.bivouac.app.route.revec.RevecLevel
 import com.bivouac.app.route.revec.RevecResult
-import com.bivouac.app.route.revec.RevecSummaryLine
 import com.bivouac.app.route.revec.RevecVariant
 import com.bivouac.app.route.revec.SessionRevecOriginSource
 import com.bivouac.app.route.revec.decideRevecSave
@@ -50,8 +49,6 @@ data class RouteCreationState(
      * mode ou tant qu'elle n'est pas lue.
      */
     val originTrack: List<TrackPoint> = emptyList(),
-    /** Lot G2, mode résultat : le bilan de la revectorisation ; null hors de ce mode. */
-    val revecSummary: RevecSummaryLine? = null,
     /**
      * Lot I, mode résultat : le sélecteur des deux niveaux ; null quand il n'y a pas de choix (une
      * seule variante, brouillon déjà modifié, ou brouillon restauré après la mort du processus).
@@ -128,13 +125,12 @@ class RouteCreationViewModel internal constructor(
     val revecMode: Boolean = editedBankedId == null && savedStateHandle.get<Boolean>(ARG_REVEC) == true
 
     /**
-     * Mode résultat : le squelette du résultat à l'ouverture (lot I : de la variante affichée), le
-     * bilan, la trace d'origine une fois lue, et les variantes entre lesquelles on peut encore basculer
+     * Mode résultat : le squelette du résultat à l'ouverture (lot I : de la variante affichée),
+     * la trace d'origine une fois lue, et les variantes entre lesquelles on peut encore basculer
      * (null : aucun choix).
      */
     private class RevecBase(
         val baseline: RouteSkeleton,
-        val summary: RevecSummaryLine,
         val origin: RevecOrigin?,
         val choice: RevecVariants?,
     )
@@ -192,7 +188,6 @@ class RouteCreationViewModel internal constructor(
             edit,
             if (total != null) draft.missingElevationLegCount() else 0,
             originTrack = revec?.origin?.track?.points.orEmpty(),
-            revecSummary = revec?.summary,
             revecChoice = revec?.choice?.takeIf { !canUndo }?.let { c -> RevecLevelChoice(c.variants.map { it.level }, c.shown) },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
@@ -209,7 +204,7 @@ class RouteCreationViewModel internal constructor(
         // restauration en mode modification que si le brouillon avait déjà été chargé : sinon c'est
         // celui, vide, de l'instant d'avant le chargement.
         // Lot G2 : le mode résultat suit la même règle que la modification (son brouillon est chargé,
-        // pas tracé) ; restauré, il relit son bilan et sa base de comparaison dans le handle.
+        // pas tracé) ; restauré, il relit sa base de comparaison dans le handle.
         val loadsDraft = editedBankedId != null || revecMode
         val skeleton = savedStateHandle.get<ByteArray>(KEY_SKELETON)?.let(RouteSkeleton::decode)
         val restored = skeleton != null && (!loadsDraft || savedStateHandle.get<Boolean>(KEY_EDIT_LOADED) == true)
@@ -224,15 +219,12 @@ class RouteCreationViewModel internal constructor(
             }
         }
         editedBankedId?.let { id -> viewModelScope.launch { openEntry(id, alreadyRestored = restored) } }
-        // Lot I : restauré, seul le brouillon affiché revient (squelette, base de comparaison et bilan
+        // Lot I : restauré, seul le brouillon affiché revient (squelette et base de comparaison
         // de la variante affichée au moment de la mort) ; l'autre variante, jamais écrite dans le
         // handle, est perdue, et le sélecteur ne revient pas. Limite acceptée (09/11).
         if (revecMode && restored) {
             val baseline = savedStateHandle.get<ByteArray>(KEY_REVEC_BASELINE)?.let(RouteSkeleton::decode)
-            val summary = savedStateHandle.get<DoubleArray>(KEY_REVEC_SUMMARY)
-                ?.takeIf { it.size == 2 }
-                ?.let { RevecSummaryLine(it[0].toInt(), it[1]) }
-            if (baseline != null && summary != null) viewModelScope.launch { openRevecOrigin(baseline, summary, null) }
+            if (baseline != null) viewModelScope.launch { openRevecOrigin(baseline, null) }
         }
     }
 
@@ -245,8 +237,8 @@ class RouteCreationViewModel internal constructor(
 
     /**
      * Lot G2, mode résultat : charge le brouillon du moteur, tronçons déjà calculés (aucun appel à
-     * BRouter), puis lit la trace d'origine dans la session. Le squelette, la base de comparaison et
-     * le bilan partent dans le handle aussitôt : ils survivent à la mort du processus. Sans effet hors
+     * BRouter), puis lit la trace d'origine dans la session. Le squelette, la base de comparaison
+     * partent dans le handle aussitôt : ils survivent à la mort du processus. Sans effet hors
      * de ce mode ou une fois le brouillon chargé. Brouillon refusé (un tronçon non calculé) : l'écran
      * se ferme.
      *
@@ -263,12 +255,12 @@ class RouteCreationViewModel internal constructor(
         editDraftReady = true
         savedStateHandle[KEY_EDIT_LOADED] = true
         val choice = if (result.variants.size >= 2) RevecVariants(result.variants, variant.level) else null
-        viewModelScope.launch { openRevecOrigin(variant.toDraft().skeleton(), RevecSummaryLine.of(variant.summary), choice) }
+        viewModelScope.launch { openRevecOrigin(variant.toDraft().skeleton(), choice) }
     }
 
     /**
      * Lot I : bascule sur la variante de [level] : son brouillon est chargé (aucun appel à BRouter, pile
-     * d'annulation vide), le bilan et la base de comparaison deviennent les siens, dans l'état et dans
+     * d'annulation vide), la base de comparaison devient la sienne, dans l'état et dans
      * le handle ; trace d'origine et bivouacs restent. Refusé (false, rien ne change) sans choix
      * proposé (une seule variante, brouillon déjà modifié, restauration), pour le niveau déjà affiché,
      * ou si le brouillon est refusé.
@@ -279,22 +271,20 @@ class RouteCreationViewModel internal constructor(
         if (controller.canUndo.value || level == choice.shown) return false
         val variant = choice.variants.firstOrNull { it.level == level } ?: return false
         if (!loadRevecVariant(variant)) return false
-        revecBase.value = RevecBase(variant.toDraft().skeleton(), RevecSummaryLine.of(variant.summary), base.origin, RevecVariants(choice.variants, level))
+        revecBase.value = RevecBase(variant.toDraft().skeleton(), base.origin, RevecVariants(choice.variants, level))
         return true
     }
 
-    /** Charge [variant] dans le brouillon et écrit son squelette, sa base et son bilan dans le handle. */
+    /** Charge [variant] dans le brouillon et écrit son squelette, et sa base dans le handle. */
     private fun loadRevecVariant(variant: RevecVariant): Boolean {
         val draft = variant.toDraft()
         if (!controller.load(draft)) return false
-        val summary = RevecSummaryLine.of(variant.summary)
         savedStateHandle[KEY_REVEC_BASELINE] = draft.skeleton().encode()
-        savedStateHandle[KEY_REVEC_SUMMARY] = doubleArrayOf(summary.straightLegCount.toDouble(), summary.straightSharePercent)
         savedStateHandle[KEY_SKELETON] = controller.draft.value.skeleton().encode()
         return true
     }
 
-    private suspend fun openRevecOrigin(baseline: RouteSkeleton, summary: RevecSummaryLine, choice: RevecVariants?) {
+    private suspend fun openRevecOrigin(baseline: RouteSkeleton, choice: RevecVariants?) {
         val origin = try {
             revecOrigins.open()
         } catch (e: CancellationException) {
@@ -302,7 +292,7 @@ class RouteCreationViewModel internal constructor(
         } catch (e: Exception) {
             null
         }
-        revecBase.value = RevecBase(baseline, summary, origin, choice)
+        revecBase.value = RevecBase(baseline, origin, choice)
     }
 
     /** Lot G2, mode résultat : le nom proposé au dialogue de nommage, celui de la trace d'origine. */
@@ -390,7 +380,6 @@ class RouteCreationViewModel internal constructor(
         private const val KEY_SKELETON = "route_draft_skeleton"
         private const val KEY_EDIT_LOADED = "route_edit_loaded"
         private const val KEY_REVEC_BASELINE = "route_revec_baseline"
-        private const val KEY_REVEC_SUMMARY = "route_revec_summary"
 
         /** Argument de navigation optionnel : l'id de l'entrée de la banque à rééditer. */
         const val ARG_BANKED_ID = "bankedId"

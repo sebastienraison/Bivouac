@@ -131,6 +131,9 @@ internal fun RouteCreationMap(
     attributionTopInset: Dp,
     callbacks: RouteMapCallbacks,
     modifier: Modifier = Modifier,
+    // Lot L : hauteur de carte visible au-dessus du panneau du bas, en pixels ; le cadrage « tout voir »
+    // s'y fait (même principe que visibleHeightPx de HikeMapView). Int.MAX_VALUE : toute la carte.
+    visibleHeightPx: Int = Int.MAX_VALUE,
     // Lot G2, mode résultat : la trace d'origine, dessinée en gris sous les tronçons ; vide ailleurs.
     originTrack: List<TrackPoint> = emptyList(),
 ) {
@@ -160,6 +163,7 @@ internal fun RouteCreationMap(
     val latest = remember { LatestRouteMapState() }
     latest.draft = draft
     latest.callbacks = callbacks
+    latest.visibleHeightPx = visibleHeightPx
 
     val lastLayer = remember { mutableStateOf(selectedLayer) }
     val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
@@ -249,13 +253,12 @@ internal fun RouteCreationMap(
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
-                        fitToTrack(view, draft.points.map { GeoPoint(it.latitude, it.longitude) }, Int.MAX_VALUE)
+                        fitToTrack(view, draft.points.map { GeoPoint(it.latitude, it.longitude) }, latest.visibleHeightPx)
                     }
                 }
             },
         )
-        // Satellite : la mention Esri est un vrai texte Compose avec lien (BIV-63), sous le bandeau
-        // du haut et à gauche des contrôles.
+        // Satellite : la mention Esri est un vrai texte Compose avec lien (BIV-63), à gauche des contrôles.
         if (selectedLayer == MapLayer.SATELLITE) {
             EsriAttributionLink(Modifier.align(Alignment.TopStart).padding(top = attributionTopInset, end = 56.dp))
         }
@@ -266,6 +269,7 @@ internal fun RouteCreationMap(
 private class LatestRouteMapState {
     var draft: RouteDraft = RouteDraft.EMPTY
     var callbacks: RouteMapCallbacks? = null
+    var visibleHeightPx: Int = Int.MAX_VALUE
 }
 
 private fun routeEventsOverlay(mapView: MapView, latest: LatestRouteMapState, tolerancePx: Float): MapEventsOverlay =

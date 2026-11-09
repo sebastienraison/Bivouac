@@ -8,7 +8,6 @@ import com.bivouac.app.route.BivouacRelocator
 import com.bivouac.app.route.EditSaveDecision
 import com.bivouac.app.route.EditSavePlan
 import com.bivouac.app.route.RouteDraft
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -39,22 +38,6 @@ internal class SessionRevecOriginSource(context: Context) : RevecOriginSource {
     private val repository = SavedTrackRepository(context)
 
     override suspend fun open(): RevecOrigin? = withContext(Dispatchers.IO) { revecOriginOf(repository.loadLast()) }
-}
-
-/**
- * Ce que le bilan affiche une fois à l'ouverture du résultat : le nombre de tronçons droits et leur
- * part de la longueur d'origine, en %. Assez petit pour tenir dans le SavedStateHandle.
- */
-data class RevecSummaryLine(val straightLegCount: Int, val straightSharePercent: Double) {
-    /** Aucun tronçon droit : le texte « toute la trace suit des sentiers connus ». */
-    val isNone: Boolean get() = straightLegCount == 0
-
-    /** La part arrondie à l'entier, telle qu'affichée (sans décimale). */
-    val roundedSharePercent: Int get() = straightSharePercent.roundToInt()
-
-    companion object {
-        fun of(summary: RevecSummary) = RevecSummaryLine(summary.straightLegCount, summary.straightSharePercent)
-    }
 }
 
 /**
