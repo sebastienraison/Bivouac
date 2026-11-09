@@ -51,8 +51,10 @@ Les autres canaux (F-Droid, Google Play) sont indiqués sur le [site](https://bi
 
 ## Confidentialité
 
-Pas de compte, pas de statistiques d'usage, pas de traceur. Seule connexion réseau : le
-téléchargement des fonds de carte. Détails : [politique de confidentialité](https://bivouac.rseb.net/fr/privacy).
+Pas de compte, pas de statistiques d'usage, pas de traceur. Connexions réseau : le
+téléchargement des fonds de carte et, à la demande, l'altitude estimée d'une trace (Copernicus).
+Le fond satellite (Esri), le lien météo (Meteoblue) et l'altitude estimée, services non libres,
+se désactivent d'un seul interrupteur dans les Réglages. Détails : [politique de confidentialité](https://bivouac.rseb.net/fr/privacy).
 
 ## Stack technique
 

@@ -50,8 +50,10 @@ Other channels (F-Droid, Google Play) are listed on the [website](https://bivoua
 
 ## Privacy
 
-No account, no usage statistics, no tracker. The only network connection: downloading map
-tiles. Details: [privacy policy](https://bivouac.rseb.net/privacy).
+No account, no usage statistics, no tracker. Network connections: downloading map tiles and,
+on request, the estimated elevation of a track (Copernicus). The satellite layer (Esri), the
+weather link (Meteoblue) and estimated elevation, which are non-free services, are turned off by
+a single switch in Settings. Details: [privacy policy](https://bivouac.rseb.net/privacy).
 
 ## Tech stack
 
