@@ -74,10 +74,16 @@ enum class StraightLegElevation {
     /** Au moins un point intérieur porte une altitude du modèle. */
     MODEL,
 
-    /** Aucun point intérieur n'en porte, mais chaque bout en reçoit une d'un tronçon routé voisin calculé. */
+    /**
+     * Aucun point intérieur n'en porte, mais chaque bout en reçoit une d'un tronçon routé voisin
+     * calculé ; ou (lot H) le tronçon n'a aucun point intérieur, quels que soient ses voisins.
+     */
     UNIFORM_SLOPE,
 
-    /** Aucun point intérieur n'en porte, et au moins un bout n'a pas de voisin routé calculé avec altitude. */
+    /**
+     * Le tronçon a des points intérieurs, aucun ne porte d'altitude, et au moins un bout n'a pas de
+     * voisin routé calculé avec altitude.
+     */
     MISSING,
 }
 
@@ -87,12 +93,17 @@ enum class StraightLegElevation {
  * calculé, et porte une altitude à ce bout (même lecture que [RouteDraft.pointElevation]). Sur
  * une boucle fermée, le départ et l'arrivée sont le même point : le premier et le dernier tronçon
  * se touchent.
+ *
+ * Lot H : un tronçon droit sans point intérieur (deux points, au plus [STRAIGHT_STEP_METERS]) n'est
+ * jamais [StraightLegElevation.MISSING] : sa part du D+ est négligeable, et l'interpolation de
+ * TrackStats la rend depuis les voisins.
  */
 fun RouteDraft.straightLegElevation(legIndex: Int): StraightLegElevation? {
     val leg = legs.getOrNull(legIndex) ?: return null
     if (leg.mode != LegMode.STRAIGHT) return null
     val points = (leg.state as? LegState.Computed)?.points ?: return null
     if (points.size > 2 && points.subList(1, points.size - 1).any { it.elevationMeters != null }) return StraightLegElevation.MODEL
+    if (points.size <= 2 && legLengthMeters(points) <= STRAIGHT_STEP_METERS + 1e-6) return StraightLegElevation.UNIFORM_SLOPE
     val startKnown = routedElevationAt(legIndex, start = true)
     val endKnown = routedElevationAt(legIndex, start = false)
     return if (startKnown && endKnown) StraightLegElevation.UNIFORM_SLOPE else StraightLegElevation.MISSING
@@ -124,3 +135,6 @@ private fun RouteDraft.routedElevationAt(legIndex: Int, start: Boolean): Boolean
     val p = if (neighbourEndIsLast) pts.lastOrNull() else pts.firstOrNull()
     return p?.elevationMeters != null
 }
+
+private fun legLengthMeters(points: List<TrackPoint>): Double =
+    if (points.size < 2) 0.0 else GeoMath.haversineMeters(points.first().latitude, points.first().longitude, points.last().latitude, points.last().longitude)

@@ -237,4 +237,86 @@ internal fun recalibratedPositions(pieces: List<RevecPiece>, track: List<TrackPo
     return out
 }
 
+/**
+ * Lot H : les morceaux droits consécutifs de [pieces] fusionnés ([cumulative] : longueurs cumulées
+ * de [track]).
+ *
+ * 1. Un morceau droit de longueur d'origine nulle (deux indices au même endroit) est fusionné
+ *    d'office avec un voisin droit (celui d'avant, sinon celui d'après) ; sans voisin droit, il est
+ *    retiré et ses voisins routés se touchent : le suivant commence à l'indice où le droit
+ *    commençait (même endroit) ; en toute fin, le précédent finit où le droit finissait.
+ * 2. Deux droits consécutifs [a, c] et [c, b] deviennent [a, b] quand tout point de [track] entre a et
+ *    b est à moins de [thresholdMeters] de la corde qui joint les positions recalées de a et b
+ *    ([recalibratedPositions] : la ligne droite sera tracée entre elles), en projection locale. On
+ *    recommence tant que quelque chose fusionne.
+ */
+internal fun mergeStraightPieces(
+    pieces: List<RevecPiece>,
+    track: List<TrackPoint>,
+    cumulative: DoubleArray,
+    projection: LocalProjection,
+    thresholdMeters: Double = ACCEPT_THRESHOLD_METERS,
+): List<RevecPiece> {
+    val out = pieces.toMutableList()
+    var i = 0
+    while (i < out.size && out.size > 1) {
+        val s = out[i]
+        if (!s.straight || cumulative[s.end] - cumulative[s.start] > 0.0) {
+            i++
+            continue
+        }
+        val prev = out.getOrNull(i - 1)
+        val next = out.getOrNull(i + 1)
+        when {
+            prev != null && prev.straight -> out[i - 1] = RevecPiece(prev.start, s.end, null)
+            next != null && next.straight -> out[i + 1] = RevecPiece(s.start, next.end, null)
+            next != null -> out[i + 1] = RevecPiece(s.start, next.end, next.routed)
+            prev != null -> out[i - 1] = RevecPiece(prev.start, s.end, prev.routed)
+        }
+        out.removeAt(i)
+    }
+    val positions = recalibratedPositions(out, track)
+    var merged = true
+    while (merged) {
+        merged = false
+        var k = 0
+        while (k < out.size - 1) {
+            val first = out[k]
+            val second = out[k + 1]
+            if (first.straight && second.straight &&
+                chordHolds(track, first.start, second.end, positions.getValue(first.start), positions.getValue(second.end), projection, thresholdMeters)
+            ) {
+                out[k] = RevecPiece(first.start, second.end, null)
+                out.removeAt(k + 1)
+                merged = true
+            } else {
+                k++
+            }
+        }
+    }
+    return out
+}
+
+/** Tout point de [track] entre [a] et [b] est-il à moins de [thresholdMeters] de la corde [from, to] ? */
+private fun chordHolds(
+    track: List<TrackPoint>,
+    a: Int,
+    b: Int,
+    from: RoutePoint,
+    to: RoutePoint,
+    projection: LocalProjection,
+    thresholdMeters: Double,
+): Boolean {
+    val f = TrackPoint(from.latitude, from.longitude, null, null)
+    val t = TrackPoint(to.latitude, to.longitude, null, null)
+    val ax = projection.x(f)
+    val ay = projection.y(f)
+    val bx = projection.x(t)
+    val by = projection.y(t)
+    return (a..b).all { i ->
+        val p = track[i]
+        pointToSegmentMeters(projection.x(p), projection.y(p), ax, ay, bx, by) < thresholdMeters
+    }
+}
+
 private fun TrackPoint.toRoutePoint() = RoutePoint(latitude, longitude)

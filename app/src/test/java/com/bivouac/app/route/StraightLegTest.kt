@@ -161,4 +161,28 @@ class StraightLegTest {
         val open = RouteDraft(listOf(A, B, C), listOf(straight(1, A, B), trails(2, B, C)))
         assertEquals(StraightLegElevation.MISSING, open.straightLegElevation(0))
     }
+
+    // --- Lot H : tronçon droit sans point intérieur ---
+
+    @Test
+    fun aTwoPointStraightLegBetweenTwoStraightLegsIsNeverMissing() {
+        // Environ 11 m entre B et b2 : deux points, aucun point intérieur.
+        val b2 = RoutePoint(B.latitude + 0.0001, B.longitude)
+        val d = RoutePoint(45.02, 6.02)
+        val short = RouteLeg(2, LegMode.STRAIGHT, LegState.Computed(straightLegGeometry(B, b2)))
+        val draft = RouteDraft(
+            listOf(A, B, b2, d),
+            listOf(straight(1, A, B), short, straight(3, b2, d)),
+        )
+        assertEquals(2, (draft.legs[1].state as LegState.Computed).points.size)
+        assertEquals(StraightLegElevation.UNIFORM_SLOPE, draft.straightLegElevation(1))
+        assertEquals("seuls les deux longs, sans voisin routé, sont « sans altitude »", 2, draft.missingElevationLegCount())
+    }
+
+    @Test
+    fun aLongStraightLegWithoutModelAndWithoutRoutedNeighbourStaysMissing() {
+        val draft = RouteDraft(listOf(A, B), listOf(RouteLeg(1, LegMode.STRAIGHT, LegState.Computed(straightLegGeometry(A, B)))))
+        assertEquals(StraightLegElevation.MISSING, draft.straightLegElevation(0))
+        assertEquals(1, draft.missingElevationLegCount())
+    }
 }

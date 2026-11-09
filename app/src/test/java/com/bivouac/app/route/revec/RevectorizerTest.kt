@@ -162,8 +162,11 @@ class RevectorizerTest {
             listOf(0 to 40, 0 to 19, 0 to 8, 10 to 19, 21 to 40, 21 to 29, 31 to 40),
             engine.calls.take(7),
         )
-        assertTrue(r.legs.all { it.mode == LegMode.STRAIGHT })
-        assertEquals(listOf(0, 8, 10, 19, 21, 29, 31, 40).map { RoutePoint(track[it].latitude, track[it].longitude) }, r.points)
+        // Lot H : les sept morceaux droits, sur une trace rectiligne, fusionnent en un seul.
+        assertEquals(listOf(LegMode.STRAIGHT), r.legs.map { it.mode })
+        assertEquals(listOf(0, 40).map { RoutePoint(track[it].latitude, track[it].longitude) }, r.points)
+        assertEquals(1, r.summary.straightLegCount)
+        assertEquals(2, r.summary.anchorCount)
         assertEquals(100.0, r.summary.straightSharePercent, 1e-9)
         assertEquals(7, r.summary.attempts[0].callCount)
         // Six appels de zoom, le maximum annoncé.
@@ -325,7 +328,7 @@ class RevectorizerTest {
         )
     }
 
-    // --- Lot H : recalage, critère des 50 % ---
+    // --- Lot H : recalage, critère des 50 %, fusion ---
 
     /** [r] accroché 0,0002 degré (environ 22 m) plus au nord, à ses deux bouts seulement. */
     private fun snappedEnds(r: RoutingResult): RoutingResult {
@@ -381,5 +384,42 @@ class RevectorizerTest {
         val r = done(run(engine, track))
         assertEquals(listOf(LegMode.TRAILS), r.legs.map { it.mode })
         assertEquals(1, r.summary.attempts.size)
+    }
+
+    @Test
+    fun twoConsecutiveStraightLegsMergeOnlyWhenTheTrackStaysUnderTheThreshold() {
+        // Rampe culminant à ~40 m : à 25 m, deux tronçons droits ; la trace reste à moins de 60 m de
+        // la corde, ils fusionnent.
+        val ramp = (0..20).map { p(0.000036 * min(it, 20 - it), it * 0.001) }
+        val r1 = done(run(ScriptedEngine(ramp) { _, _ -> RoutingResult.OtherError("x") }, ramp))
+        assertEquals(listOf(1, 1), r1.summary.attempts.map { it.straightLegCount })
+        assertEquals(listOf(2, 2), r1.summary.attempts.map { it.anchorCount })
+        assertEquals(listOf(100.0, 100.0), r1.summary.attempts.map { it.straightSharePercent })
+
+        // Coude : le sommet est à ~786 m de la corde, pas de fusion.
+        val corner = corner()
+        val r2 = done(run(ScriptedEngine(corner) { _, _ -> RoutingResult.OtherError("x") }, corner))
+        assertEquals(listOf(LegMode.STRAIGHT, LegMode.STRAIGHT), r2.legs.map { it.mode })
+        assertEquals(3, r2.summary.anchorCount)
+    }
+
+    @Test
+    fun aZeroLengthStraightPieceIsRemovedOrMerged() {
+        // Points 5 et 6 confondus : le morceau droit [5, 6] est de longueur d'origine nulle.
+        val track = (0..10).map { p(0.0, minOf(it, if (it >= 6) it - 1 else it) * 0.001) }
+        val projection = LocalProjection.centeredOn(track)
+        val cumulative = cumulativeLengthsMeters(track)
+        val shifted = p(0.0002, 0.005)
+        val before = RevecPiece(0, 5, track.subList(0, 5) + shifted)
+        val after = RevecPiece(6, 10, listOf(shifted) + track.subList(7, 11))
+        val merged = mergeStraightPieces(listOf(before, RevecPiece(5, 6, null), after), track, cumulative, projection)
+        assertEquals(listOf(0 to 5, 5 to 10), merged.map { it.start to it.end })
+        assertTrue(merged.none { it.straight })
+        assertEquals(RoutePoint(0.0002, 0.005), recalibratedPositions(merged, track).getValue(5))
+
+        // Avec un voisin droit : fusionné avec lui.
+        val withStraight = mergeStraightPieces(listOf(before, RevecPiece(5, 6, null), RevecPiece(6, 10, null)), track, cumulative, projection)
+        assertEquals(listOf(0 to 5, 5 to 10), withStraight.map { it.start to it.end })
+        assertEquals(listOf(false, true), withStraight.map { it.straight })
     }
 }

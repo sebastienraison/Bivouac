@@ -247,8 +247,9 @@ class Revectorizer(
             onEvent(RevecEvent.Refining(number, 0, zoomMax))
             for ((k, recalc) in divergent) perLeg[k] = zoom(anchors[k], anchors[k + 1], recalc, pass = 1)
 
-            // Lot H : les lignes droites, construites depuis les positions recalées.
-            val spans = perLeg.flatMap { it!! }
+            // Lot H : fusion des lignes droites consécutives, puis, depuis les positions recalées,
+            // construction des lignes droites ; les statistiques viennent après.
+            val spans = mergeStraightPieces(perLeg.flatMap { it!! }, ctx.points, ctx.cumulative, ctx.projection)
             val positions = recalibratedPositions(spans, ctx.points)
             val pieces = spans.map { span ->
                 span.routed?.let { Piece(span.start, span.end, LegMode.TRAILS, it) }
