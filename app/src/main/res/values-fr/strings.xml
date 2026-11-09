@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v26.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v27.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v26.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v27.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -773,4 +773,13 @@
 
     <!-- Planification -->
     <string name="gpximport_export_chooser_title">Ouvrir la trace</string>
+
+    <!-- Création de parcours (RIC-23, lot F1) -->
+    <string name="route_segment_elevation_model">Altitude estimée par un modèle de terrain</string>
+    <string name="route_segment_elevation_missing">Sans altitude : le dénivelé de ce tronçon n\'est pas compté</string>
+    <plurals name="route_create_elevation_partial">
+        <item quantity="one">D+ partiel : %1$d tronçon sans altitude</item>
+        <item quantity="many">D+ partiel : %1$d tronçons sans altitude</item>
+        <item quantity="other">D+ partiel : %1$d tronçons sans altitude</item>
+    </plurals>
 </resources>

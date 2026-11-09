@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v26.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v27.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v26.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v27.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -735,4 +735,12 @@
 
     <!-- Planification -->
     <string name="gpximport_export_chooser_title">Open track</string>
+
+    <!-- Création de parcours (RIC-23, lot F1) -->
+    <string name="route_segment_elevation_model">Elevation estimated from a terrain model</string>
+    <string name="route_segment_elevation_missing">No elevation: this section\'s gain is not counted</string>
+    <plurals name="route_create_elevation_partial">
+        <item quantity="one">Partial gain: %1$d section without elevation</item>
+        <item quantity="other">Partial gain: %1$d sections without elevation</item>
+    </plurals>
 </resources>
