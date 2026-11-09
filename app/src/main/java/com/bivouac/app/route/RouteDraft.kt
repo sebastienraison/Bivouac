@@ -77,8 +77,8 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
     /**
      * La trace finale, remise à la Planification ; null si l'assemblage est refusé.
      *
-     * RIC-23 (lot C) : elle porte ses points d'appui, un par point du brouillon : position posée,
-     * mode du tronçon qui suit, et indice dans les points assemblés. Le premier est sur l'indice 0 ;
+     * RIC-23 (lot C) : elle porte ses points d'appui, un par point du brouillon : sa position
+     * (recalée sur le point d'accroche quand un tronçon routé la touche, posée sinon : lot H), mode du tronçon qui suit, et indice dans les points assemblés. Le premier est sur l'indice 0 ;
      * le point `i` suivant est sur le DERNIER point du tronçon qui y arrive, que la jonction ait été
      * fusionnée (c'est alors aussi le premier du tronçon suivant) ou non (le tronçon suivant
      * commence juste après). Voir [fromHikeTrack] pour le retour. Si ces indices ne respectent pas

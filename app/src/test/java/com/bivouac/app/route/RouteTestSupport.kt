@@ -42,6 +42,14 @@ class FakeRoutingEngine : RoutingEngine {
             reply.complete(RoutingResult.Success(geometry(from, to, elevationFrom, elevationTo)))
         }
 
+        /**
+         * Lot H : géométrie accrochée ailleurs que les points demandés, comme BRouter : elle commence
+         * en [start] et finit en [end].
+         */
+        fun succeedSnapped(start: RoutePoint, end: RoutePoint) {
+            reply.complete(RoutingResult.Success(geometry(start, end, 1000.0, 1100.0)))
+        }
+
         fun fail(result: RoutingResult) {
             reply.complete(result)
         }

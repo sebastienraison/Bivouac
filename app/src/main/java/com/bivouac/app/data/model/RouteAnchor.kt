@@ -8,8 +8,11 @@ enum class AnchorNext { TRAIL, STRAIGHT }
  * enregistrement.
  *
  * - [pointIndex] : indice, dans [HikeTrack.points], du point de la trace où il se trouve ;
- * - [latitude], [longitude] : la position posée par l'utilisateur, qui peut différer de celle de ce
- *   point (le service de routage l'accroche au réseau) ;
+ * - [latitude], [longitude] : la position du point d'appui. Lot H : recalée sur le point d'accroche
+ *   du service de routage (le bout de la géométrie routée) quand un tronçon routé la touche, posée
+ *   par l'utilisateur sinon (point entre deux lignes droites). Les parcours enregistrés avant le
+ *   lot H portent la position posée, qui peut différer de celle de ce point ; ils se recalent au
+ *   premier recalcul d'un de leurs tronçons routés ;
  * - [next] : le mode du tronçon qui le suit, null sur le dernier.
  */
 data class RouteAnchor(

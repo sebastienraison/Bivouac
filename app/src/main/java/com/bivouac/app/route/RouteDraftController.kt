@@ -1,5 +1,7 @@
 package com.bivouac.app.route
 
+import com.bivouac.app.data.gpx.GeoMath
+import com.bivouac.app.data.model.TrackPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -27,6 +29,13 @@ import kotlinx.coroutines.launch
  *    ([syncJobs]) ; une coroutine annulée ne reprend jamais après son point de suspension, même si
  *    l'appel au service, lui, va au bout ;
  * 2. même si un résultat arrivait quand même, le contrôle par id dans [applyResult] le rejette.
+ *
+ * **Recalage** (lot H) : un tronçon routé rendu déplace ses deux points d'appui sur ses points
+ * d'accroche (le premier et le dernier point de sa géométrie), seule exception à la règle ci-dessus,
+ * et sans danger : la géométrie écrite reste celle de ce tronçon, et un tronçon routé voisin rend la
+ * même accroche pour la même coordonnée. Les tronçons droits qui touchent un point recalé, eux,
+ * repartent sous un id neuf. La position posée sert à l'appel ; la position recalée est celle qui
+ * reste (affichage, squelette sauvegardé, points d'appui de la trace).
  *
  * **Annulation** : une pile d'états complets (géométrie comprise, partagée entre états, donc peu
  * coûteuse), sans limite. Annuler restaure l'état d'avant la dernière action ; seuls les tronçons
@@ -260,10 +269,59 @@ class RouteDraftController(
         val index = d.legs.indexOfFirst { it.id == legId }
         if (index < 0 || d.legs[index].state !is LegState.Computing) return
         val state = if (result is RoutingResult.Success) LegState.Computed(result.points) else LegState.Failed(result)
-        _draft.value = d.withLegState(legId, state, onlyIfComputing = true)
+        // Lot H : un tronçon routé rendu recale ses deux points d'appui sur ses points d'accroche,
+        // dans l'état courant et dans les états de la pile qui le contiennent. Un même tronçon droit
+        // voisin, présent dans plusieurs de ces états, y reçoit le même id neuf.
+        val snap = state is LegState.Computed && d.legs[index].mode == LegMode.TRAILS && state.points.isNotEmpty()
+        val renewed = HashMap<Long, Long>()
+        val next = d.withLegState(legId, state, onlyIfComputing = true)
+        _draft.value = if (snap) next.snappedOn(legId, (state as LegState.Computed).points, renewed) else next
         if (state is LegState.Computed) {
-            for (h in history.indices) history[h] = history[h].withLegState(legId, state, onlyIfComputing = false)
+            for (h in history.indices) {
+                val updated = history[h].withLegState(legId, state, onlyIfComputing = false)
+                history[h] = if (snap) updated.snappedOn(legId, state.points, renewed) else updated
+            }
         }
+        // Les tronçons droits renouvelés repartent en calcul depuis la position recalée.
+        if (renewed.isNotEmpty()) syncJobs()
+    }
+
+    /**
+     * Lot H : recale les deux points du tronçon [legId] (s'il est dans cet état) sur le premier et le
+     * dernier point de [geometry], chacun seulement s'il en est à plus de [SNAP_MIN_METERS]. Boucle
+     * fermée : le départ et l'arrivée bougent ensemble. Tout tronçon DROIT qui touche un point recalé
+     * (autre que [legId]) repart en calcul sous un id neuf, partagé par tous les états via
+     * [renewed] : ses extrémités ont changé. Un tronçon routé voisin garde son id et sa géométrie :
+     * calculé, son bout est déjà le même point d'accroche ; en calcul, son résultat arrivera avec ;
+     * s'ils diffèrent quand même, le dernier arrivé gagne.
+     */
+    private fun RouteDraft.snappedOn(legId: Long, geometry: List<TrackPoint>, renewed: HashMap<Long, Long>): RouteDraft {
+        val i = legs.indexOfFirst { it.id == legId }
+        if (i < 0) return this
+        val loop = isLoop
+        val last = points.lastIndex
+        val newPoints = points.toMutableList()
+        val moved = HashSet<Int>()
+        for ((p, target) in listOf(i to geometry.first(), i + 1 to geometry.last())) {
+            val current = newPoints[p]
+            if (GeoMath.haversineMeters(current.latitude, current.longitude, target.latitude, target.longitude) <= SNAP_MIN_METERS) continue
+            val snapped = RoutePoint(target.latitude, target.longitude)
+            val same = if (loop && (p == 0 || p == last)) listOf(0, last) else listOf(p)
+            for (q in same) {
+                newPoints[q] = snapped
+                moved += q
+            }
+        }
+        if (moved.isEmpty()) return this
+        val newLegs = legs.toMutableList()
+        for (p in moved) {
+            for (k in listOf(p - 1, p)) {
+                val leg = newLegs.getOrNull(k) ?: continue
+                if (leg.id == legId || leg.mode != LegMode.STRAIGHT) continue
+                newLegs[k] = RouteLeg(renewed.getOrPut(leg.id) { nextLegId++ }, leg.mode, LegState.Computing)
+            }
+        }
+        return RouteDraft(newPoints, newLegs)
     }
 
     private fun RouteDraft.withLegState(legId: Long, state: LegState, onlyIfComputing: Boolean): RouteDraft {
@@ -275,3 +333,6 @@ class RouteDraftController(
         return copy(legs = legs.toMutableList().apply { set(i, leg.copy(state = state)) })
     }
 }
+
+/** Lot H : en deçà, un point d'appui n'est pas recalé sur le point d'accroche (bruit numérique). */
+internal const val SNAP_MIN_METERS = 1.0

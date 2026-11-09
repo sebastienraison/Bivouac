@@ -16,9 +16,12 @@ import org.xmlpull.v1.XmlPullParser
  *   ...
  *   <trkpt lat=".." lon="..">
  *     <ele>..</ele>
- *     <extensions><bivouac:anchor lat="posé" lon="posé" next="trail|straight"/></extensions>
+ *     <extensions><bivouac:anchor lat=".." lon=".." next="trail|straight"/></extensions>
  *   </trkpt>
  * ```
+ *
+ * `lat` et `lon` de l'ancre : la position du point d'appui, recalée sur le point d'accroche quand un
+ * tronçon routé la touche, posée sinon (lot H, voir [RouteAnchor]) ; le format ne change pas.
  *
  * Écrites par [GpxWriter]. Lues ici avec le lecteur XML natif d'Android, AVANT que
  * [stripExtensionsBlocks] ne retire tous les `<extensions>` pour jpx (qui plante sur Android en les

@@ -2,7 +2,11 @@ package com.bivouac.app.route
 
 import com.bivouac.app.data.model.TrackPoint
 
-/** RIC-23 : un point posé par l'utilisateur sur la carte, en degrés WGS84. */
+/**
+ * RIC-23 : un point d'appui, en degrés WGS84 : posé par l'utilisateur sur la carte, puis recalé
+ * sur le point d'accroche de BRouter dès qu'un tronçon par les sentiers qui le touche est calculé
+ * (lot H).
+ */
 data class RoutePoint(val latitude: Double, val longitude: Double)
 
 /**
