@@ -5,6 +5,7 @@ import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.revec.RevecSummaryLine
 
 /** RIC-23 : le mode d'édition en cours : l'appui court suivant donne une position. */
 internal sealed interface RouteEditMode {
@@ -120,3 +121,15 @@ internal fun nextShownMissingElevationLegs(previous: Int, total: TrackStats?, mi
  * détail de « Supprimer » n'est vrai que pour un point intérieur.
  */
 internal fun deleteDetailApplies(draft: RouteDraft, pointIndex: Int): Boolean = pointIndex in 1 until draft.points.lastIndex
+
+/** Lot G2 : ce que dit le bilan du mode résultat. */
+internal sealed interface RevecSummaryMessage {
+    /** Aucun tronçon droit : `revec_result_none`. */
+    data object None : RevecSummaryMessage
+
+    /** `revec_result_summary`, au pluriel de [count] ; [sharePercent] est la part arrondie à l'entier. */
+    data class Straight(val count: Int, val sharePercent: Int) : RevecSummaryMessage
+}
+
+internal fun revecSummaryMessage(summary: RevecSummaryLine): RevecSummaryMessage =
+    if (summary.isNone) RevecSummaryMessage.None else RevecSummaryMessage.Straight(summary.straightLegCount, summary.roundedSharePercent)

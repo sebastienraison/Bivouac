@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.route.revec.RevecSummaryLine
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
 
@@ -133,6 +134,14 @@ internal fun RouteBottomBar(
             }
         }
     }
+}
+
+/** Lot G2 : le texte du bilan du mode résultat, affiché dans la barre du bas. */
+@Composable
+internal fun revecSummaryText(summary: RevecSummaryLine): String = when (val message = revecSummaryMessage(summary)) {
+    RevecSummaryMessage.None -> stringResource(R.string.revec_result_none)
+    is RevecSummaryMessage.Straight ->
+        pluralStringResource(R.plurals.revec_result_summary, message.count, message.count, formatGroupedInt(message.sharePercent))
 }
 
 /** Icône du bandeau d'un mode. */

@@ -35,6 +35,7 @@ import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.route.CreatedRouteRequest
 import com.bivouac.app.route.EditedRouteRequest
 import com.bivouac.app.route.RouteCreationViewModel
+import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.ui.gpximport.GpxImportScreen
 import com.bivouac.app.ui.journal.JournalScreen
 import com.bivouac.app.ui.nav.AppSection
@@ -62,10 +63,16 @@ private const val STORAGE_USAGE_ROUTE = "reglages_espace_utilise"
 private const val ROUTE_CREATION_ROUTE = "planification_creation_parcours"
 private const val ROUTE_CREATION_PATTERN =
     "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}={${RouteCreationViewModel.ARG_BANKED_ID}}" +
-        "&${RouteCreationViewModel.ARG_FROM_SESSION}={${RouteCreationViewModel.ARG_FROM_SESSION}}"
+        "&${RouteCreationViewModel.ARG_FROM_SESSION}={${RouteCreationViewModel.ARG_FROM_SESSION}}" +
+        "&${RouteCreationViewModel.ARG_REVEC}={${RouteCreationViewModel.ARG_REVEC}}"
 
 // Lot D3 : et l'argument booléen ARG_FROM_SESSION, vrai quand la modification part de la trace ouverte
 // (la session fait alors foi, pas l'entrée de la banque) ; faux par défaut.
+// Lot G2 : et l'argument booléen ARG_REVEC, vrai pour ouvrir le résultat d'une revectorisation ; faux
+// par défaut.
+
+/** Lot G2 : la destination du mode résultat d'une revectorisation. */
+private const val ROUTE_REVEC_DESTINATION = "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_REVEC}=true"
 
 /**
  * La destination du mode modification d'une entrée de la banque ; [bankedId] est un UUID, rien à
@@ -167,6 +174,11 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
     // sont faites par la Planification (GpxImportViewModel.applyEditedRoute).
     var pendingEditedRoute by remember { mutableStateOf<EditedRouteRequest?>(null) }
 
+    // RIC-23 (lot G2) : même patron, dans l'autre sens : le résultat d'une revectorisation, remis par
+    // la Planification à l'écran de création (mode résultat), qui le consomme une fois. Après la mort
+    // du processus il n'est plus là : l'écran restaure alors son brouillon par le squelette.
+    var pendingRevecResult by remember { mutableStateOf<RevecResult.Done?>(null) }
+
     // RIC-19 : même patron que pendingDuplicate ci-dessus : un clic sur un record du Bilan doit
     // ouvrir une trace précise du Journal, et ces deux écrans ne se voient jamais autrement que par
     // MainActivity (chacun son ViewModel).
@@ -254,6 +266,10 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 onPendingCreatedRouteConsumed = { pendingCreatedRoute = null },
                 pendingEditedRoute = pendingEditedRoute,
                 onPendingEditedRouteConsumed = { pendingEditedRoute = null },
+                onMakeEditableReady = { result ->
+                    pendingRevecResult = result
+                    navController.navigate(ROUTE_REVEC_DESTINATION) { launchSingleTop = true }
+                },
             )
         }
         composable(AppSection.JOURNAL.route) {
@@ -317,6 +333,10 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                     type = NavType.BoolType
                     defaultValue = false
                 },
+                navArgument(RouteCreationViewModel.ARG_REVEC) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
             ),
         ) {
             RouteCreationScreen(
@@ -330,6 +350,8 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                     pendingEditedRoute = request
                     navController.popBackStack()
                 },
+                pendingRevecResult = pendingRevecResult,
+                onPendingRevecResultConsumed = { pendingRevecResult = null },
             )
         }
         // Not an AppSection: only reachable from Réglages' "Choisir les traces" (BIV-16), never

@@ -72,6 +72,9 @@ private const val WAYPOINT_STROKE_DP = 3.5f
 private const val HIGHLIGHT_WIDTH_DP = 16f
 private const val FAILED_LEG_WIDTH_DP = 2f
 
+// Lot G2 : la trace d'origine, sous les tronçons du mode résultat : trait fin et neutre.
+private const val ORIGIN_TRACK_WIDTH_DP = 2f
+
 /**
  * RIC-23 (lot D3) : les polylines des tronçons en calcul actuellement sur la carte, dans l'ordre. Vidée
  * et remplie par chaque [renderRoute] ; l'animation ne fait que changer leur décalage de motif, puis
@@ -128,6 +131,8 @@ internal fun RouteCreationMap(
     attributionTopInset: Dp,
     callbacks: RouteMapCallbacks,
     modifier: Modifier = Modifier,
+    // Lot G2, mode résultat : la trace d'origine, dessinée en gris sous les tronçons ; vide ailleurs.
+    originTrack: List<TrackPoint> = emptyList(),
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -240,7 +245,7 @@ internal fun RouteCreationMap(
                     view.setTileSource(selectedLayer.tileSource)
                     lastLayer.value = selectedLayer
                 }
-                renderRoute(view, draft, bivouacs, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines)
+                renderRoute(view, draft, bivouacs, originTrack, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines)
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
@@ -315,6 +320,7 @@ private fun renderRoute(
     mapView: MapView,
     draft: RouteDraft,
     bivouacs: List<TrackPoint>,
+    originTrack: List<TrackPoint>,
     highlightedLeg: Int?,
     copyrightOverlay: WrappingCopyrightOverlay,
     eventsOverlay: MapEventsOverlay,
@@ -338,6 +344,13 @@ private fun renderRoute(
     copyrightOverlay.endInsetPx = (56 * density).toInt()
 
     fun geo(points: List<RoutePoint>) = points.map { GeoPoint(it.latitude, it.longitude) }
+
+    // Lot G2, mode résultat : la trace d'origine sous tout le reste, non interactive (l'overlay
+    // d'événements, ajouté en dernier, reçoit tous les touchers).
+    if (originTrack.size >= 2) {
+        val origin = originTrack.map { GeoPoint(it.latitude, it.longitude) }
+        mapView.overlays.add(trackPolyline(mapView, origin, R.color.marker_tail_neutral, ORIGIN_TRACK_WIDTH_DP, dashed = false))
+    }
 
     draft.legs.forEachIndexed { i, leg ->
         val geometry = geo(legGeometry(draft, i))

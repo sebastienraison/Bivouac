@@ -47,6 +47,7 @@ import com.bivouac.app.route.EditedRouteWrite
 import com.bivouac.app.route.bivouacRemovalNotice
 import com.bivouac.app.route.needsQuitConfirmation
 import com.bivouac.app.route.RouteCreationViewModel
+import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.map.MapControls
 import com.bivouac.app.ui.map.MapLayer
@@ -64,6 +65,12 @@ import com.bivouac.app.ui.map.MapLayer
  * écran. Aucun dialogue de nommage (le nom ne change pas), « Enregistrer » à la place de
  * « Parcours terminé », et [onRouteEdited] remplace [onRouteDone] : l'appelant remet la demande à la
  * Planification, qui écrit sous le verrou puis ouvre l'entrée.
+ *
+ * Lot G2, mode résultat ([RouteCreationViewModel.revecMode]) : troisième mode du même écran, ouvert
+ * sur le résultat d'une revectorisation ([pendingRevecResult], boîte aux lettres de MainActivity,
+ * consommée une fois). Il se comporte comme la modification (titre, « Enregistrer », abandon), avec
+ * la trace d'origine en gris et un bilan dans la barre du bas ; « Enregistrer » passe par le dialogue
+ * de nommage, prérempli, puis [onRouteDone] crée une NOUVELLE entrée de la banque, bivouacs replacés.
  */
 @Composable
 fun RouteCreationScreen(
@@ -71,6 +78,8 @@ fun RouteCreationScreen(
     onRouteDone: (CreatedRouteRequest) -> Unit,
     onRouteEdited: (EditedRouteRequest) -> Unit,
     modifier: Modifier = Modifier,
+    pendingRevecResult: RevecResult.Done? = null,
+    onPendingRevecResultConsumed: () -> Unit = {},
     viewModel: RouteCreationViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -79,6 +88,9 @@ fun RouteCreationScreen(
     val draft = state.draft
     val editedId = viewModel.editedBankedId
     val isEditing = editedId != null
+    // Lot G2 : le mode résultat se comporte comme la modification, sauf à l'enregistrement.
+    val isRevec = viewModel.revecMode
+    val editsExisting = isEditing || isRevec
     val pendingEditPlan by viewModel.pendingEditPlan.collectAsStateWithLifecycle()
     val editUnavailable by viewModel.editUnavailable.collectAsStateWithLifecycle()
 
@@ -113,6 +125,21 @@ fun RouteCreationScreen(
     // Mode modification : l'entrée n'a plus de points d'appui valides. Aucun texte n'est prévu pour
     // ce cas : l'écran se ferme, rien n'est modifié.
     LaunchedEffect(editUnavailable) { if (editUnavailable) onClose() }
+
+    // Lot G2, mode résultat : le brouillon arrive par la boîte aux lettres, une fois. Ni brouillon
+    // chargé (ou restauré) ni résultat en attente : rien à montrer, l'écran se ferme.
+    LaunchedEffect(Unit) {
+        if (viewModel.awaitsRevecResult) {
+            val result = pendingRevecResult
+            if (result != null) viewModel.openRevecResult(result) else onClose()
+        }
+        if (pendingRevecResult != null) onPendingRevecResultConsumed()
+    }
+    // Le bilan s'affiche une fois, jusqu'à la première action de l'utilisateur.
+    var revecSummaryDismissed by rememberSaveable { mutableStateOf(false) }
+    fun dismissRevecSummary() {
+        revecSummaryDismissed = true
+    }
 
     // Mode modification : le parcours entre dans le cadre une seule fois (le drapeau survit à la
     // rotation et à la mort du processus : la position de la carte, ensuite, est celle de l'utilisateur).
@@ -162,7 +189,8 @@ fun RouteCreationScreen(
     }
 
     fun requestQuit() {
-        if (needsQuitConfirmation(isEditing, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
+        dismissRevecSummary()
+        if (needsQuitConfirmation(editsExisting, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
     }
 
     // Mode modification : une opération longue tient le verrou, on reste ici, brouillon intact.
@@ -186,6 +214,7 @@ fun RouteCreationScreen(
     }
 
     fun finish() {
+        dismissRevecSummary()
         // Un tronçon en échec : le bouton rouvre le dialogue de cette erreur au lieu du nommage.
         val failure = FailureQueue.firstFailure(draft)
         when {
@@ -195,11 +224,32 @@ fun RouteCreationScreen(
         }
     }
 
+    // Lot G2, mode résultat : une nouvelle entrée de la banque, bivouacs de la trace d'origine replacés.
+    fun writeRevec(plan: EditSavePlan, name: String) {
+        if (ExclusiveOperations.current.value != null) {
+            operationRefusal = exclusiveOperationRefusalMessage(context)
+            return
+        }
+        onRouteDone(CreatedRouteRequest(plan.track, name, plan.relocation.trackPointIndices))
+    }
+
+    fun saveRevec(name: String) {
+        when (val decision = viewModel.decideRevecSave(name)) {
+            EditSaveDecision.NotReady, EditSaveDecision.Unchanged -> Unit
+            is EditSaveDecision.Confirm -> viewModel.setPendingEditPlan(decision.plan)
+            is EditSaveDecision.Write -> writeRevec(decision.plan, name)
+        }
+    }
+
     fun save(name: String) {
         showNameDialog = false
         // Une opération longue tient le verrou : on reste ici, brouillon intact.
         if (ExclusiveOperations.current.value != null) {
             operationRefusal = exclusiveOperationRefusalMessage(context)
+            return
+        }
+        if (isRevec) {
+            saveRevec(name)
             return
         }
         val track = viewModel.toHikeTrack(name) ?: return
@@ -213,6 +263,7 @@ fun RouteCreationScreen(
 
     val callbacks = RouteMapCallbacks(
         onShortPress = { location, action ->
+            dismissRevecSummary()
             when (val m = mode) {
                 is RouteEditMode.Insert -> {
                     viewModel.insertPoint(m.legIndex, location)
@@ -224,13 +275,15 @@ fun RouteCreationScreen(
                 }
                 RouteEditMode.None -> when (action) {
                     ShortPressAction.ADD_POINT -> viewModel.addPoint(location)
-                    // Mode modification : le nom ne change pas, aucun dialogue de nommage.
-                    ShortPressAction.CLOSE_LOOP -> if (viewModel.closeLoop() && !isEditing) nameAfterLoopClose = true
+                    // Mode modification : le nom ne change pas, aucun dialogue de nommage. Lot G2, mode
+                    // résultat : pas de nommage d'office non plus, il vient avec « Enregistrer ».
+                    ShortPressAction.CLOSE_LOOP -> if (viewModel.closeLoop() && !editsExisting) nameAfterLoopClose = true
                     ShortPressAction.NOTHING -> Unit
                 }
             }
         },
         onLongPress = { target ->
+            dismissRevecSummary()
             if (mode == RouteEditMode.None) {
                 when (target) {
                     is LongPressTarget.Point -> menu = RouteMenu.Point(target.index)
@@ -254,6 +307,7 @@ fun RouteCreationScreen(
             RouteCreationMap(
                 draft = draft,
                 bivouacs = state.edit?.bivouacs.orEmpty(),
+                originTrack = state.originTrack,
                 highlightedLeg = highlightedLeg,
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
@@ -264,14 +318,17 @@ fun RouteCreationScreen(
         }
 
         RouteTopBar(
-            title = if (isEditing) R.string.route_edit_title else R.string.route_create_title,
+            title = if (editsExisting) R.string.route_edit_title else R.string.route_create_title,
             stats = shownStats,
             missingElevationLegs = shownMissingElevationLegs,
             pointCount = draft.points.size,
             isLoop = draft.isLoop,
             undoEnabled = state.canUndo && mode == RouteEditMode.None,
             onQuit = ::requestQuit,
-            onUndo = { viewModel.undo() },
+            onUndo = {
+                dismissRevecSummary()
+                viewModel.undo()
+            },
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
         )
 
@@ -300,14 +357,21 @@ fun RouteCreationScreen(
                     icon = modeIcon(m),
                     onCancel = { mode = RouteEditMode.None },
                 )
-                RouteEditMode.None -> if (!draft.isLoop) {
-                    RouteBottomBar(text = stringResource(R.string.route_create_hint), icon = null, onCancel = null)
+                RouteEditMode.None -> {
+                    val summary = state.revecSummary
+                    when {
+                        // Lot G2 : le bilan prend la place de l'aide jusqu'à la première action.
+                        summary != null && !revecSummaryDismissed ->
+                            RouteBottomBar(text = revecSummaryText(summary), icon = null, onCancel = null)
+                        !draft.isLoop ->
+                            RouteBottomBar(text = stringResource(R.string.route_create_hint), icon = null, onCancel = null)
+                    }
                 }
             }
             if (draft.points.size >= 2) {
                 Spacer(Modifier.height(12.dp))
                 RouteFinishButton(
-                    label = if (isEditing) R.string.common_save_button else R.string.route_create_finish_button,
+                    label = if (editsExisting) R.string.common_save_button else R.string.route_create_finish_button,
                     enabled = !draft.isComputing && mode == RouteEditMode.None,
                     onClick = ::finish,
                 )
@@ -351,7 +415,8 @@ fun RouteCreationScreen(
     if (showNameDialog) {
         TrackNameDialog(
             title = stringResource(R.string.route_save_dialog_title),
-            suggestedName = "",
+            // Lot G2, mode résultat : le nom de la trace d'origine.
+            suggestedName = if (isRevec) viewModel.revecSuggestedName() else "",
             onConfirm = ::save,
             // Q46 : « Annuler » ramène à la construction, boucle comprise.
             onDismiss = { showNameDialog = false },
@@ -363,8 +428,8 @@ fun RouteCreationScreen(
         QuitDialog(
             onConfirm = { showQuitDialog = false; onClose() },
             onDismiss = { showQuitDialog = false },
-            titleRes = if (isEditing) R.string.route_edit_quit_dialog_title else R.string.route_quit_dialog_title,
-            bodyRes = if (isEditing) R.string.route_edit_quit_dialog_body else R.string.route_quit_dialog_body,
+            titleRes = if (editsExisting) R.string.route_edit_quit_dialog_title else R.string.route_quit_dialog_title,
+            bodyRes = if (editsExisting) R.string.route_edit_quit_dialog_body else R.string.route_quit_dialog_body,
         )
         return
     }
@@ -380,7 +445,7 @@ fun RouteCreationScreen(
                 notice = notice,
                 onWrite = {
                     viewModel.setPendingEditPlan(null)
-                    writeEdit(plan)
+                    if (isRevec) writeRevec(plan, plan.track.name.orEmpty()) else writeEdit(plan)
                 },
                 onBack = { viewModel.setPendingEditPlan(null) },
             )

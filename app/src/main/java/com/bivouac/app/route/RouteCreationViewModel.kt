@@ -12,6 +12,12 @@ import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.prefs.SettingsPreferences
+import com.bivouac.app.route.revec.RevecOrigin
+import com.bivouac.app.route.revec.RevecOriginSource
+import com.bivouac.app.route.revec.RevecResult
+import com.bivouac.app.route.revec.RevecSummaryLine
+import com.bivouac.app.route.revec.SessionRevecOriginSource
+import com.bivouac.app.route.revec.decideRevecSave
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +43,13 @@ data class RouteCreationState(
     val edit: RouteEditState? = null,
     /** Lot F1 : tronçons droits « sans altitude » ([missingElevationLegCount]) ; 0 tant que [totalStats] est null. */
     val missingElevationLegs: Int = 0,
+    /**
+     * Lot G2, mode résultat : la trace d'origine, dessinée en gris sous les tronçons ; vide hors de ce
+     * mode ou tant qu'elle n'est pas lue.
+     */
+    val originTrack: List<TrackPoint> = emptyList(),
+    /** Lot G2, mode résultat : le bilan de la revectorisation ; null hors de ce mode. */
+    val revecSummary: RevecSummaryLine? = null,
 )
 
 /**
@@ -61,10 +74,11 @@ data class RouteEditState(val bivouacs: List<TrackPoint>, val modified: Boolean)
  */
 class RouteCreationViewModel internal constructor(
     application: Application,
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val engine: RoutingEngine,
     private val entries: EditedEntrySource,
     straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL,
+    private val revecOrigins: RevecOriginSource = SessionRevecOriginSource(application),
 ) : AndroidViewModel(application) {
 
     constructor(application: Application, savedStateHandle: SavedStateHandle) :
@@ -96,6 +110,18 @@ class RouteCreationViewModel internal constructor(
      */
     val editsSession: Boolean = editedBankedId != null && savedStateHandle.get<Boolean>(ARG_FROM_SESSION) == true
 
+    /**
+     * Lot G2 : le mode résultat d'une revectorisation (argument de navigation, donc survivant à la
+     * mort du processus). Le brouillon arrive par [openRevecResult] ; la trace d'origine et ses
+     * bivouacs sont lus dans la session ([RevecOriginSource]).
+     */
+    val revecMode: Boolean = editedBankedId == null && savedStateHandle.get<Boolean>(ARG_REVEC) == true
+
+    /** Mode résultat : le squelette du résultat à l'ouverture, le bilan, et la trace d'origine une fois lue. */
+    private class RevecBase(val baseline: RouteSkeleton, val summary: RevecSummaryLine, val origin: RevecOrigin?)
+
+    private val revecBase = MutableStateFlow<RevecBase?>(null)
+
     /** L'entrée lue et le squelette du brouillon à l'ouverture, une fois chargés (mode modification). */
     private class EditBase(val entry: EditedEntry, val baseline: RouteSkeleton)
 
@@ -121,16 +147,31 @@ class RouteCreationViewModel internal constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
 
     val state: StateFlow<RouteCreationState> = combine(
-        controller.draft, controller.canUndo, activeCalibration, editBase,
-    ) { draft, canUndo, calibration, base ->
+        controller.draft, controller.canUndo, activeCalibration, editBase, revecBase,
+    ) { draft, canUndo, calibration, base, revec ->
         val edit = base?.let { b ->
             RouteEditState(
                 bivouacs = b.entry.bivouacIndices.mapNotNull { b.entry.track.points.getOrNull(it) },
                 modified = isRealChange(draft, b.baseline),
             )
+        } ?: revec?.let { r ->
+            // Lot G2 : les bivouacs de la trace d'origine, à leur position d'origine ; « modifié »
+            // compare au résultat tel qu'ouvert.
+            RouteEditState(
+                bivouacs = r.origin?.let { o -> o.bivouacIndices.mapNotNull { o.track.points.getOrNull(it) } }.orEmpty(),
+                modified = isRealChange(draft, r.baseline),
+            )
         }
         val total = draft.totalStats(calibration)
-        RouteCreationState(draft, canUndo, total, edit, if (total != null) draft.missingElevationLegCount() else 0)
+        RouteCreationState(
+            draft,
+            canUndo,
+            total,
+            edit,
+            if (total != null) draft.missingElevationLegCount() else 0,
+            originTrack = revec?.origin?.track?.points.orEmpty(),
+            revecSummary = revec?.summary,
+        )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
 
     // Mode modification : vrai dès que le brouillon vient de l'entrée (chargé, ou restauré après la
@@ -144,11 +185,14 @@ class RouteCreationViewModel internal constructor(
         // pour ses bivouacs et pour la comparaison « modification réelle ». Le squelette n'est une
         // restauration en mode modification que si le brouillon avait déjà été chargé : sinon c'est
         // celui, vide, de l'instant d'avant le chargement.
+        // Lot G2 : le mode résultat suit la même règle que la modification (son brouillon est chargé,
+        // pas tracé) ; restauré, il relit son bilan et sa base de comparaison dans le handle.
+        val loadsDraft = editedBankedId != null || revecMode
         val skeleton = savedStateHandle.get<ByteArray>(KEY_SKELETON)?.let(RouteSkeleton::decode)
-        val restored = skeleton != null && (editedBankedId == null || savedStateHandle.get<Boolean>(KEY_EDIT_LOADED) == true)
+        val restored = skeleton != null && (!loadsDraft || savedStateHandle.get<Boolean>(KEY_EDIT_LOADED) == true)
         if (restored && skeleton != null) {
             controller.restore(skeleton)
-            editDraftReady = editedBankedId != null
+            editDraftReady = loadsDraft
         }
         viewModelScope.launch {
             controller.draft.map { it.skeleton() }.distinctUntilChanged().collect {
@@ -157,7 +201,63 @@ class RouteCreationViewModel internal constructor(
             }
         }
         editedBankedId?.let { id -> viewModelScope.launch { openEntry(id, alreadyRestored = restored) } }
+        if (revecMode && restored) {
+            val baseline = savedStateHandle.get<ByteArray>(KEY_REVEC_BASELINE)?.let(RouteSkeleton::decode)
+            val summary = savedStateHandle.get<DoubleArray>(KEY_REVEC_SUMMARY)
+                ?.takeIf { it.size == 2 }
+                ?.let { RevecSummaryLine(it[0].toInt(), it[1]) }
+            if (baseline != null && summary != null) viewModelScope.launch { openRevecOrigin(baseline, summary) }
+        }
     }
+
+    /**
+     * Lot G2, mode résultat : vrai tant que le brouillon n'est ni chargé ni restauré. L'écran remet
+     * alors le résultat reçu par la boîte aux lettres ([openRevecResult]), ou se ferme s'il n'y en a
+     * pas.
+     */
+    val awaitsRevecResult: Boolean get() = revecMode && !editDraftReady
+
+    /**
+     * Lot G2, mode résultat : charge le brouillon du moteur, tronçons déjà calculés (aucun appel à
+     * BRouter), puis lit la trace d'origine dans la session. Le squelette, la base de comparaison et
+     * le bilan partent dans le handle aussitôt : ils survivent à la mort du processus. Sans effet hors
+     * de ce mode ou une fois le brouillon chargé. Brouillon refusé (un tronçon non calculé) : l'écran
+     * se ferme.
+     */
+    fun openRevecResult(result: RevecResult.Done) {
+        if (!awaitsRevecResult) return
+        val draft = result.toDraft()
+        if (!controller.load(draft)) {
+            _editUnavailable.value = true
+            return
+        }
+        editDraftReady = true
+        val baseline = draft.skeleton()
+        val summary = RevecSummaryLine.of(result.summary)
+        savedStateHandle[KEY_REVEC_BASELINE] = baseline.encode()
+        savedStateHandle[KEY_REVEC_SUMMARY] = doubleArrayOf(summary.straightLegCount.toDouble(), summary.straightSharePercent)
+        savedStateHandle[KEY_SKELETON] = controller.draft.value.skeleton().encode()
+        savedStateHandle[KEY_EDIT_LOADED] = true
+        viewModelScope.launch { openRevecOrigin(baseline, summary) }
+    }
+
+    private suspend fun openRevecOrigin(baseline: RouteSkeleton, summary: RevecSummaryLine) {
+        val origin = try {
+            revecOrigins.open()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        revecBase.value = RevecBase(baseline, summary, origin)
+    }
+
+    /** Lot G2, mode résultat : le nom proposé au dialogue de nommage, celui de la trace d'origine. */
+    fun revecSuggestedName(): String = revecBase.value?.origin?.name.orEmpty()
+
+    /** Lot G2, mode résultat : la suite d'un « Enregistrer » sous [name], voir [decideRevecSave]. */
+    fun decideRevecSave(name: String): EditSaveDecision =
+        decideRevecSave(controller.draft.value, revecBase.value?.origin, name)
 
     private suspend fun openEntry(id: String, alreadyRestored: Boolean) {
         val entry = try {
@@ -236,12 +336,17 @@ class RouteCreationViewModel internal constructor(
     companion object {
         private const val KEY_SKELETON = "route_draft_skeleton"
         private const val KEY_EDIT_LOADED = "route_edit_loaded"
+        private const val KEY_REVEC_BASELINE = "route_revec_baseline"
+        private const val KEY_REVEC_SUMMARY = "route_revec_summary"
 
         /** Argument de navigation optionnel : l'id de l'entrée de la banque à rééditer. */
         const val ARG_BANKED_ID = "bankedId"
 
         /** Argument de navigation optionnel (lot D3) : vrai quand la modification part de la trace ouverte. */
         const val ARG_FROM_SESSION = "fromSession"
+
+        /** Argument de navigation optionnel (lot G2) : vrai pour ouvrir le résultat d'une revectorisation. */
+        const val ARG_REVEC = "revec"
 
         /**
          * Lot F1 : les tronçons droits prennent l'altitude de Copernicus GLO-30, fonction non libre :
