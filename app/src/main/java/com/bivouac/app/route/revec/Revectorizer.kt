@@ -39,8 +39,8 @@ sealed interface RevecEvent {
     /**
      * Phase 2 : une fois à la fin de la phase 1 avec [done] = 0 (même si [max] vaut 0), puis juste
      * avant chaque appel de zoom, [done] comptant les appels de zoom réellement faits (1, 2, ...).
-     * [max] = [ZOOM_CALLS_PER_LEG] × le nombre de tronçons divergents ou en échec de l'essai : un
-     * maximum, [done] peut s'arrêter avant.
+     * [max] = [ZOOM_CALLS_PER_LEG] × le nombre de tronçons divergents de l'essai (lot G2 : sans les
+     * tronçons en échec, qui ne zooment pas) : un maximum, [done] peut s'arrêter avant.
      */
     data class Refining(val attempt: Int, val done: Int, val max: Int) : RevecEvent
 }
@@ -211,7 +211,6 @@ class Revectorizer(
             val n = anchors.size - 1
             val perLeg = arrayOfNulls<List<Piece>>(n)
             val divergent = ArrayList<Pair<Int, List<TrackPoint>>>()
-            var failed = 0
             // Phase 1 : un appel par tronçon de base.
             for (k in 0 until n) {
                 onEvent(RevecEvent.BaseLeg(number, k + 1, n))
@@ -226,13 +225,13 @@ class Revectorizer(
                         }
                     CallOutcome.Failed -> {
                         // Échec, quel qu'en soit le motif : ligne droite, sans zoom (décision 2).
-                        failed++
                         perLeg[k] = listOf(straight(a, b))
                     }
                 }
             }
-            // Phase 2 : zoom ciblé sur les tronçons divergents.
-            zoomMax = ZOOM_CALLS_PER_LEG * (divergent.size + failed)
+            // Phase 2 : zoom ciblé sur les tronçons divergents ; les tronçons en échec ne zooment
+            // pas, ils ne comptent pas dans le maximum (lot G2).
+            zoomMax = ZOOM_CALLS_PER_LEG * divergent.size
             onEvent(RevecEvent.Refining(number, 0, zoomMax))
             for ((k, recalc) in divergent) perLeg[k] = zoom(anchors[k], anchors[k + 1], recalc, pass = 1)
 

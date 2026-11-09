@@ -181,9 +181,28 @@ class RevectorizerTest {
             assertEquals(listOf(RevecLeg(LegMode.STRAIGHT, straightLegGeometry(r.points[0], r.points[1]))), r.legs)
             // Un appel par essai, aucun zoom.
             assertEquals(listOf(0 to 20, 0 to 20), engine.calls)
-            assertTrue(events.filterIsInstance<RevecEvent.Refining>().all { it.done == 0 })
+            // Lot G2 : un tronçon en échec ne compte pas dans le maximum de la phase 2.
+            assertTrue(events.filterIsInstance<RevecEvent.Refining>().all { it.done == 0 && it.max == 0 })
             assertEquals(100.0, r.summary.straightSharePercent, 1e-9)
         }
+    }
+
+    @Test
+    fun theRefineMaximumCountsDivergentLegsOnlyNotFailedOnes() {
+        // Lot G2, retouche du moteur : le premier tronçon diverge, le second échoue ; M = 6, pas 12.
+        val track = corner()
+        val events = mutableListOf<Any>()
+        val engine = ScriptedEngine(track) { a, b ->
+            when {
+                a == 0 && b == 10 -> bumped(track, a, b)
+                a == 10 && b == 20 -> RoutingResult.OtherError("x")
+                else -> follow(track, a, b)
+            }
+        }
+        run(engine, track, events = events)
+        val refining = events.filterIsInstance<RevecEvent.Refining>().filter { it.attempt == 1 }
+        assertTrue(refining.isNotEmpty())
+        assertTrue(refining.all { it.max == 6 })
     }
 
     // --- Abandon ---
