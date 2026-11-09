@@ -788,7 +788,7 @@
     <string name="planif_elevation_estimate_confirm">Estimer</string>
     <string name="planif_elevation_estimate_decline">Garder sans altitude</string>
     <string name="planif_menu_estimate_elevation">Estimer l\'altitude</string>
-    <string name="planif_elevation_estimate_failed">Altitude indisponible pour l\'instant : vérifie la connexion et réessaie depuis le menu.</string>
+    <string name="planif_elevation_estimate_failed">Altitude indisponible pour l\'instant : vérifier la connexion et réessayer depuis le menu.</string>
 
     <!-- Réglages -->
     <string name="settings_credits_elevation_label">Altitude</string>
