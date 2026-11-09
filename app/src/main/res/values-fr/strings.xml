@@ -776,7 +776,7 @@
 
     <!-- Création de parcours (RIC-23, lot F1) -->
     <string name="route_segment_elevation_model">Altitude estimée par un modèle de terrain</string>
-    <string name="route_segment_elevation_missing">Sans altitude : le dénivelé de ce tronçon n\'est pas compté</string>
+    <string name="route_segment_elevation_missing">Sans altitude : le dénivelé de ce tronçon est incertain</string>
     <plurals name="route_create_elevation_partial">
         <item quantity="one">D+ partiel : %1$d tronçon sans altitude</item>
         <item quantity="many">D+ partiel : %1$d tronçons sans altitude</item>

@@ -738,7 +738,7 @@
 
     <!-- Création de parcours (RIC-23, lot F1) -->
     <string name="route_segment_elevation_model">Elevation estimated from a terrain model</string>
-    <string name="route_segment_elevation_missing">No elevation: this section\'s gain is not counted</string>
+    <string name="route_segment_elevation_missing">No elevation: this section\'s gain is uncertain</string>
     <plurals name="route_create_elevation_partial">
         <item quantity="one">Partial gain: %1$d section without elevation</item>
         <item quantity="other">Partial gain: %1$d sections without elevation</item>
