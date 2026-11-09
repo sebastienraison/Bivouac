@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v28.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v29.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v28.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v29.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -755,4 +755,19 @@
     <string name="settings_credits_elevation_label">Elevation</string>
     <string name="settings_credits_copernicus_name">Copernicus DEM GLO-30</string>
     <string name="settings_credits_copernicus_notice">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
+
+    <!-- Planification (RIC-23, lot G : rendre la trace modifiable) -->
+    <string name="planif_menu_make_editable">Make the track editable</string>
+    <string name="revec_intro_body">Bivouac will recompute the track along trails, section by section. Where no trail matches, the section becomes a straight line. The original track is kept.</string>
+    <string name="revec_intro_confirm">Convert</string>
+    <string name="revec_progress_title">Computing the route</string>
+    <string name="revec_progress_trial">Attempt %1$d</string>
+    <string name="revec_progress_leg">Section %1$d / %2$d</string>
+    <string name="revec_progress_refine">Refinement %1$d / %2$d</string>
+    <plurals name="revec_result_summary">
+        <item quantity="one">%1$d straight section, %2$s%%%% of the length</item>
+        <item quantity="other">%1$d straight sections, %2$s%%%% of the length</item>
+    </plurals>
+    <string name="revec_result_none">The whole track follows known trails</string>
+    <string name="revec_failed_body">Routing did not complete. The track is unchanged.</string>
 </resources>
