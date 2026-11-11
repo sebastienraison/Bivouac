@@ -64,6 +64,18 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
 
     val isComputing: Boolean get() = legs.any { it.state is LegState.Computing }
 
+    /**
+     * RIC-23, lot N : ce que le cadrage de la carte doit faire entrer, les points posés puis les points
+     * de chaque tronçon calculé (un tronçon qui suit un sentier sort de la boîte des points posés). Un
+     * tronçon en calcul ou en échec est tracé en ligne droite entre deux points posés : déjà couvert.
+     */
+    fun fitPoints(): List<RoutePoint> {
+        val computed = legs.flatMap { leg ->
+            (leg.state as? LegState.Computed)?.points.orEmpty().map { RoutePoint(it.latitude, it.longitude) }
+        }
+        return points + computed
+    }
+
     /** Tous les tronçons calculés, et au moins un : condition de l'assemblage et du total. */
     val isComplete: Boolean get() = legs.isNotEmpty() && legs.all { it.state is LegState.Computed }
 

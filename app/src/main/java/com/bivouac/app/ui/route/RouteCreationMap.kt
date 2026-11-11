@@ -253,7 +253,7 @@ internal fun RouteCreationMap(
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
-                        fitToTrack(view, draft.points.map { GeoPoint(it.latitude, it.longitude) }, latest.visibleHeightPx)
+                        fitToTrack(view, draft.fitPoints().map { GeoPoint(it.latitude, it.longitude) }, latest.visibleHeightPx)
                     }
                 }
             },
