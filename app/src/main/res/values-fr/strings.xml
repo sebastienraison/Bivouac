@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v32.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v33.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v32.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v33.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -63,9 +63,10 @@
     <string name="planification_bivouac_weather_description">Météo au point de bivouac</string>
 
     <!-- Import GPX -->
-    <string name="gpximport_empty_title">Aucune trace en préparation</string>
-    <string name="gpximport_empty_subtitle">Ouvrir une trace, ou créer un parcours sur la carte.</string>
-    <string name="gpximport_open_track_button">Ouvrir une trace</string>
+    <string name="gpximport_empty_title">Aucun parcours en préparation</string>
+    <string name="gpximport_empty_subtitle">Charger un parcours, ou en créer un sur la carte.</string>
+    <string name="gpximport_open_track_button">Charger un parcours</string>
+    <string name="gpximport_bank_fab_label">Charger ou créer\nun parcours</string>
 
     <!-- Journal liste -->
     <string name="journal_list_screen_title">Journal</string>
