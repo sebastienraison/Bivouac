@@ -510,9 +510,9 @@ fun GpxImportScreen(
             }
             // Ancre fixe, identique à celle du Journal : posé sur le tiroir plutôt que suspendu
             // au-dessus (composé après le BottomSheetScaffold, donc dessiné par-dessus lui, y
-            // compris par-dessus son contenu). Les deux boutons empilés sont repliés en bas à
-            // droite : le padding bas du tiroir (SHEET_BOTTOM_PADDING_WITH_FABS) leur réserve la
-            // place, pour que le menu de la dernière trace reste visible en fin de liste.
+            // compris par-dessus son contenu). Le bouton est replié en bas à droite : le
+            // padding bas du tiroir (SHEET_BOTTOM_PADDING_WITH_FAB) lui réserve la place, pour que
+            // le menu de la dernière trace reste visible en fin de liste.
             if (uiState is GpxImportUiState.Idle && bankedTraces.isNotEmpty()) {
                 val expanded by remember {
                     derivedStateOf {
@@ -520,17 +520,13 @@ fun GpxImportScreen(
                             bottomSheetScaffoldState.bottomSheetState.targetValue == SheetValue.PartiallyExpanded
                     }
                 }
-                // RIC-23 : « Créer un parcours » au-dessus de « Ouvrir une trace », même condition de
-                // repli. Même largeur pour les deux boutons dépliés, animée par BankFloatingButtons
-                // (lot D : plus de saut à la taille de l'icône au repli ni au déploiement).
+                // RIC-23 (lot N3) : un seul bouton, qui ouvre le menu « Charger un parcours » / « Créer un
+                // parcours ». BankFloatingButtons remplit la boîte (fond de fermeture du menu) et ancre le
+                // bouton en bas à droite ; largeur animée au repli (lot D).
                 BankFloatingButtons(
                     expanded = expanded,
                     onCreateRouteClick = onCreateRouteClick,
                     onOpenClick = onOpenClick,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(16.dp),
                 )
             }
         }
@@ -874,13 +870,11 @@ private fun startActivitySafely(context: Context, intent: Intent) {
     }
 }
 
-// Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur d'un bouton flottant
-// étendu (56 dp) et l'écart de la colonne qui les empile (8 dp) quand les deux boutons de la
-// banque sont affichés (Idle).
+// Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur du bouton flottant (56 dp)
+// quand celui de la banque est affiché (Idle).
 private val SHEET_BOTTOM_PADDING = 40.dp
 private val FAB_HEIGHT = 56.dp
-private val FAB_SPACING = BANK_FAB_SPACING
-private val SHEET_BOTTOM_PADDING_WITH_FABS = SHEET_BOTTOM_PADDING + FAB_HEIGHT + FAB_SPACING
+private val SHEET_BOTTOM_PADDING_WITH_FAB = SHEET_BOTTOM_PADDING + FAB_HEIGHT
 
 // Only Idle/Loading/Error: the Loaded state has its own three-stop drawer (BIV-57), see
 // ThreeStopPlanificationDetail: GpxImportScreen switches away from this BottomSheetScaffold
@@ -907,7 +901,7 @@ private fun TrackSheetContent(
             .padding(horizontal = 20.dp)
             .padding(
                 top = 4.dp,
-                bottom = if (uiState is GpxImportUiState.Idle) SHEET_BOTTOM_PADDING_WITH_FABS else SHEET_BOTTOM_PADDING,
+                bottom = if (uiState is GpxImportUiState.Idle) SHEET_BOTTOM_PADDING_WITH_FAB else SHEET_BOTTOM_PADDING,
             )
             .onGloballyPositioned { onSheetTopMeasured(it.positionInRoot().y) },
     ) {

@@ -5,8 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-23 (lot D) : la largeur commune des deux boutons flottants de la banque, de la taille d'une
- * icône à celle du plus large, sans saut : continue et monotone sur toute l'animation.
+ * RIC-23 (lot D) : la largeur du bouton flottant de la banque, de la taille d'une
+ * icône à celle du bouton déplié, sans saut : continue et monotone sur toute l'animation.
  */
 class CommonFabWidthTest {
 
