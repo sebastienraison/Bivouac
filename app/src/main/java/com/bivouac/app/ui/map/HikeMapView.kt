@@ -84,7 +84,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
-import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -294,6 +293,9 @@ fun HikeMapView(
     // How much of the map's own height, from the top, isn't covered by the sheet right now.
     // Int.MAX_VALUE means "unknown/uncovered": fitting then behaves exactly as before.
     visibleHeightPx: Int,
+    // RIC-23, lot N : hauteur, depuis le haut de la vue, couverte en haut (barre d'état sous laquelle la
+    // carte passe en bord à bord). 0 : rien n'est couvert, cadrage inchangé.
+    topInsetPx: Int = 0,
     onTrackTapped: (trackPointIndex: Int) -> Unit,
     onBivouacMoved: (id: String, trackPointIndex: Int) -> Unit,
     onBivouacDragPreview: (id: String, trackPointIndex: Int) -> Unit,
@@ -478,7 +480,7 @@ fun HikeMapView(
                 val shouldFit = trackChanged || recenterRequested || heightJustBecameKnown
                 distanceCache.bind(seriesBreaks, statsParameters)
                 renderTrack(
-                    view, track, bivouacPoints, bivouacsReadOnly, dayBoundaryIndices, shouldFit, visibleHeightPx,
+                    view, track, bivouacPoints, bivouacsReadOnly, dayBoundaryIndices, shouldFit, visibleHeightPx, topInsetPx,
                     onTrackTapped, onBivouacMoved, onBivouacDragPreview,
                     cursorIndex, onCursorChanged, cursorInfoWindow, cursorDragState, activeClusterState,
                     distanceCache, photoIconCache,
@@ -617,6 +619,7 @@ private fun renderTrack(
     dayBoundaryIndices: List<Int>,
     shouldFit: Boolean,
     visibleHeightPx: Int,
+    topInsetPx: Int,
     onTrackTapped: (Int) -> Unit,
     onBivouacMoved: (String, Int) -> Unit,
     onBivouacDragPreview: (String, Int) -> Unit,
@@ -663,7 +666,7 @@ private fun renderTrack(
     cursorInfoWindow.close()
 
     if (multiTracks.isNotEmpty()) {
-        renderMultiTracks(mapView, multiTracks, highlightedTrackId, shouldFit, visibleHeightPx, onTraceTapped)
+        renderMultiTracks(mapView, multiTracks, highlightedTrackId, shouldFit, visibleHeightPx, topInsetPx, onTraceTapped)
         mapView.invalidate()
         return
     }
@@ -797,7 +800,7 @@ private fun renderTrack(
     // premier layout, et la projection reste dégénérée pendant ce rendu-là. C'est le MapListener
     // qui rattrape, comme avant.
     if (shouldFit) {
-        fitToTrack(mapView, geoPoints, visibleHeightPx)
+        fitToTrack(mapView, geoPoints, visibleHeightPx, topInsetPx)
     }
 
     // RIC-171 : une photo retirée de la carte n'a plus de marqueur ni de place dans la bulle/le
@@ -1099,6 +1102,7 @@ private fun renderMultiTracks(
     highlightedTrackId: String?,
     shouldFit: Boolean,
     visibleHeightPx: Int,
+    topInsetPx: Int,
     onTraceTapped: (String) -> Unit,
 ) {
     val context = mapView.context
@@ -1145,7 +1149,7 @@ private fun renderMultiTracks(
     }
 
     if (shouldFit && allGeoPoints.isNotEmpty()) {
-        fitToTrack(mapView, allGeoPoints, visibleHeightPx)
+        fitToTrack(mapView, allGeoPoints, visibleHeightPx, topInsetPx)
     }
 }
 
@@ -2422,7 +2426,7 @@ private class TouchTransparentMarker(mapView: MapView) : Marker(mapView) {
     override fun hitTest(event: MotionEvent, mapView: MapView): Boolean = false
 }
 
-internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int) {
+internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int, topInsetPx: Int = 0) {
     val boundingBox = if (points.size == 1) {
         val p = points.first()
         BoundingBox(
@@ -2441,31 +2445,29 @@ internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightP
 
         // zoomToBoundingBox only fits within the full view, with no way to bias the fit towards
         // a sub-rectangle: osmdroid has no asymmetric-border variant. So instead: let it fit and
-        // center normally, then correct in two steps below.
-        val hiddenHeightPx = mapView.height - visibleHeightPx.coerceAtMost(mapView.height)
-
-        // Step 1: the fit above sized the track to the FULL view height, which is taller than
-        // what's actually visible once the sheet's cover is excluded: left uncorrected, the top
-        // of the track ends up pushed past the top edge of the screen once shifted into view
-        // below (only noticeable when the sheet covers a large share of the height, e.g.
-        // landscape, not portrait where the covered share is small). Zoom out by exactly the
-        // ratio needed so the track's rendered height matches the available height instead.
-        val availableHeightPx = visibleHeightPx.coerceAtMost(mapView.height) - 2 * borderPx
-        if (availableHeightPx > 0) {
-            val boxTopPx = mapView.projection.toPixels(GeoPoint(boundingBox.latNorth, boundingBox.centerLongitude), null).y
-            val boxBottomPx = mapView.projection.toPixels(GeoPoint(boundingBox.latSouth, boundingBox.centerLongitude), null).y
-            val boxHeightPx = boxBottomPx - boxTopPx
-            if (boxHeightPx > availableHeightPx) {
-                val zoomDelta = log2(availableHeightPx.toDouble() / boxHeightPx)
-                mapView.controller.setZoom(mapView.zoomLevelDouble + zoomDelta)
-            }
+        // center normally, then correct in two steps (computed by fitAdjustment, in pixels) so the
+        // track sits in the usable zone: from topInsetPx (status bar) to visibleHeightPx (sheet).
+        //
+        // Step 1: the fit above sized the track to the FULL view height, taller than the usable
+        // zone: left uncorrected, the top of the track ends up past the zone's top edge once
+        // shifted. Zoom out by exactly the ratio needed so the rendered height matches the zone.
+        val boxTopPx = mapView.projection.toPixels(GeoPoint(boundingBox.latNorth, boundingBox.centerLongitude), null).y
+        val boxBottomPx = mapView.projection.toPixels(GeoPoint(boundingBox.latSouth, boundingBox.centerLongitude), null).y
+        val adjustment = fitAdjustment(
+            viewHeightPx = mapView.height,
+            topInsetPx = topInsetPx,
+            visibleHeightPx = visibleHeightPx,
+            borderPx = borderPx,
+            trackHeightPx = (boxBottomPx - boxTopPx).toDouble(),
+        )
+        if (adjustment.zoomDelta != 0.0) {
+            mapView.controller.setZoom(mapView.zoomLevelDouble + adjustment.zoomDelta)
         }
 
-        // Step 2: re-center on whichever point is currently at the middle of the portion the
-        // sheet doesn't cover, shifting the (now correctly sized) fitted track up into view.
-        if (hiddenHeightPx > 0) {
-            val shiftPx = hiddenHeightPx / 2
-            val recenterOn = mapView.projection.fromPixels(mapView.width / 2, mapView.height / 2 + shiftPx)
+        // Step 2: re-center on the point currently at the computed ordinate, shifting the (now
+        // correctly sized) track to the middle of the usable zone.
+        if (adjustment.recenterYPx != mapView.height / 2) {
+            val recenterOn = mapView.projection.fromPixels(mapView.width / 2, adjustment.recenterYPx)
             mapView.controller.setCenter(GeoPoint(recenterOn.latitude, recenterOn.longitude))
         }
     }

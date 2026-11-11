@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -107,6 +108,7 @@ import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.map.HikeMapView
+import com.bivouac.app.ui.map.statusBarCoverPx
 import com.bivouac.app.ui.map.MapControls
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.SectionMenuButton
@@ -297,6 +299,8 @@ fun GpxImportScreen(
     // connue.
     var sheetTopPx by remember(uiState is GpxImportUiState.Loaded) { mutableFloatStateOf(Float.MAX_VALUE) }
     val visibleMapHeightPx = (sheetTopPx - mapBoxTopPx).let { if (it.isFinite() && it > 0) it.toInt() else Int.MAX_VALUE }
+    // RIC-23, lot N : la barre d'état couvre le haut de la carte (bord à bord).
+    val mapTopInsetPx = statusBarCoverPx(WindowInsets.statusBars.getTop(LocalDensity.current), mapBoxTopPx.toInt())
 
     // RIC-40 : se déclenche une fois par demande entrante (identité de la requête en clé, remise à
     // null par l'appelant juste après) : c'est openDuplicateFromLoggedTrack qui décide s'il peut
@@ -480,6 +484,7 @@ fun GpxImportScreen(
                         selectedLayer = selectedLayer,
                         recenterSignal = recenterSignal,
                         visibleHeightPx = visibleMapHeightPx,
+                        topInsetPx = mapTopInsetPx,
                         onTrackTapped = viewModel::addBivouacPoint,
                         onBivouacMoved = viewModel::moveBivouacPoint,
                         onBivouacDragPreview = viewModel::previewBivouacDrag,
@@ -556,6 +561,7 @@ fun GpxImportScreen(
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
                 visibleHeightPx = visibleMapHeightPx,
+                        topInsetPx = mapTopInsetPx,
                 onTrackTapped = viewModel::addBivouacPoint,
                 onBivouacMoved = viewModel::moveBivouacPoint,
                 onBivouacDragPreview = viewModel::previewBivouacDrag,

@@ -134,6 +134,8 @@ internal fun RouteCreationMap(
     // Lot L : hauteur de carte visible au-dessus du panneau du bas, en pixels ; le cadrage « tout voir »
     // s'y fait (même principe que visibleHeightPx de HikeMapView). Int.MAX_VALUE : toute la carte.
     visibleHeightPx: Int = Int.MAX_VALUE,
+    // Lot N : hauteur couverte en haut par la barre d'état (voir HikeMapView.topInsetPx).
+    topInsetPx: Int = 0,
     // Lot G2, mode résultat : la trace d'origine, dessinée en gris sous les tronçons ; vide ailleurs.
     originTrack: List<TrackPoint> = emptyList(),
 ) {
@@ -164,6 +166,7 @@ internal fun RouteCreationMap(
     latest.draft = draft
     latest.callbacks = callbacks
     latest.visibleHeightPx = visibleHeightPx
+    latest.topInsetPx = topInsetPx
 
     val lastLayer = remember { mutableStateOf(selectedLayer) }
     val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
@@ -253,7 +256,7 @@ internal fun RouteCreationMap(
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
-                        fitToTrack(view, draft.fitPoints().map { GeoPoint(it.latitude, it.longitude) }, latest.visibleHeightPx)
+                        fitToTrack(view, draft.fitPoints().map { GeoPoint(it.latitude, it.longitude) }, latest.visibleHeightPx, latest.topInsetPx)
                     }
                 }
             },
@@ -270,6 +273,7 @@ private class LatestRouteMapState {
     var draft: RouteDraft = RouteDraft.EMPTY
     var callbacks: RouteMapCallbacks? = null
     var visibleHeightPx: Int = Int.MAX_VALUE
+    var topInsetPx: Int = 0
 }
 
 private fun routeEventsOverlay(mapView: MapView, latest: LatestRouteMapState, tolerancePx: Float): MapEventsOverlay =

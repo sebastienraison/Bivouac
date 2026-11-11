@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -50,6 +53,7 @@ import com.bivouac.app.route.RouteCreationViewModel
 import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.map.MapControls
+import com.bivouac.app.ui.map.statusBarCoverPx
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.SectionMenuButton
 import com.bivouac.app.ui.map.MapLayer
@@ -157,6 +161,8 @@ fun RouteCreationScreen(
     var boxTopPx by remember { mutableIntStateOf(0) }
     val visibleMapHeightPx = if (panelTopPx > boxTopPx) panelTopPx - boxTopPx else Int.MAX_VALUE
     val panelMeasured = visibleMapHeightPx != Int.MAX_VALUE
+    // RIC-23, lot N : la barre d'état couvre le haut de la carte (bord à bord).
+    val mapTopInsetPx = statusBarCoverPx(WindowInsets.statusBars.getTop(LocalDensity.current), boxTopPx)
     LaunchedEffect(editLoaded, panelMeasured) {
         if (editLoaded && panelMeasured && !editFitted) {
             editFitted = true
@@ -338,6 +344,7 @@ fun RouteCreationScreen(
                 attributionTopInset = 0.dp,
                 callbacks = callbacks,
                 visibleHeightPx = visibleMapHeightPx,
+                topInsetPx = mapTopInsetPx,
             )
         }
 
