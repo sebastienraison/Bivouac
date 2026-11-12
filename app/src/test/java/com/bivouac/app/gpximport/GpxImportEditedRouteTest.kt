@@ -91,7 +91,7 @@ class GpxImportEditedRouteTest {
         assertEquals("Boucle test", entries.single().name)
         assertEquals("1,2", entries.single().bivouacTrackPointIndices)
         assertEquals(listOf(1, 2), viewModel.bivouacPoints.value.map { it.trackPointIndex })
-        val expected = planificationTotalStats(edited.points, viewModel.bivouacPoints.value, viewModel.activeCalibration.value)
+        val expected = planificationTotalStats(edited.points, viewModel.activeCalibration.value)
         assertEquals(expected.distanceMeters, entries.single().distanceMeters, 1e-9)
         assertEquals(expected.elevationGainMeters, entries.single().elevationGainMeters, 1e-9)
         assertTrue("écrit après l'ancienne version", entries.single().savedAt >= before.savedAt)

@@ -60,8 +60,8 @@ class RouteDraftTest {
     @Test
     fun totalAndLegStatsUseThePlanificationComputation() {
         val total = draft.totalStats(cal)
-        assertEquals(planificationTotalStats(draft.assembledPoints()!!, emptyList(), cal), total)
-        assertEquals(planificationTotalStats(bc.toList(), emptyList(), cal), draft.legStats(1, cal))
+        assertEquals(planificationTotalStats(draft.assembledPoints()!!, cal), total)
+        assertEquals(planificationTotalStats(bc.toList(), cal), draft.legStats(1, cal))
         val leg0 = draft.legStats(0, cal)!!
         assertTrue(leg0.distanceMeters > 1000.0)
         assertTrue(leg0.elevationGainMeters > 0.0)

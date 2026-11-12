@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.BivouacPoint
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.Segment
 import com.bivouac.app.data.model.TrackPoint
@@ -254,21 +253,11 @@ internal fun ThreeStopPlanificationDetail(
                     ThreeStopDrawerStopRow(drawer)
                 }
 
-                val planificationBreaks = remember(track, bivouacPoints) {
-                    DayJunctions.planificationSeriesBreaks(track.points, bivouacPoints.map { it.trackPointIndex })
-                }
                 ElevationProfile(
                     points = track.points,
                     bivouacPoints = elevationMarkerPoints,
-                    // RIC-126, RIC-223 : même raisonnement que HikeMapView côté GpxImportScreen : on
-                    // passe les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks),
-                    // pas tous les bivouacs ; le profil y applique le seuil de 50 m pour son seul
-                    // dessin (interruption de la courbe). Sans ça, le profil d'un trek dupliqué
-                    // depuis le Journal annoncerait plus de kilomètres que les statistiques
-                    // affichées juste au-dessus.
-                    dayBoundaryIndices = remember(planificationBreaks) { planificationBreaks.sorted() },
-                    // RIC-114 : mêmes coupures que le total et les segments affichés au-dessus.
-                    seriesBreaks = planificationBreaks,
+                    // RIC-265 : parcours purement géométrique, aucune coupure de série ni jonction de jour :
+                    // même distance que le total et les segments affichés au-dessus.
                     cursorIndex = cursorIndex,
                     onCursorDragged = onCursorDragged,
                     cursorOnTap = true,

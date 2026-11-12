@@ -160,7 +160,7 @@ class BankedTrackRepository(context: Context) {
         val bivouacs = entity.bivouacTrackPointIndices.split(",")
             .mapNotNull { it.trim().toIntOrNull() }
             .map { BivouacPoint(id = UUID.randomUUID().toString(), trackPointIndex = it) }
-        val stats = planificationTotalStats(points, bivouacs, SpeedCalibration.DEFAULT)
+        val stats = planificationTotalStats(points, SpeedCalibration.DEFAULT)
         dao.updateTrackStats(
             id = entity.id,
             distanceMeters = stats.distanceMeters,

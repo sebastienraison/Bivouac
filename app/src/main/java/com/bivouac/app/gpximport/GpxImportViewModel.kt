@@ -21,7 +21,6 @@ import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.model.BivouacPoint
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.Segment
 import com.bivouac.app.data.model.TrackPoint
@@ -151,16 +150,15 @@ class GpxImportViewModel internal constructor(
         applyDragPreview(points, preview)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // RIC-114 : les bornes suivent le glissement en cours (effectiveBivouacPoints), mais les
-    // coupures de la série restent celles des bivouacs VALIDÉS, comme le total (Loaded.stats) et
-    // le profil : segments et total lisent ainsi toujours la même série, et leur somme tombe
-    // exactement sur le total, glissement en cours compris.
+    // RIC-114, RIC-265 : les bornes suivent le glissement en cours (effectiveBivouacPoints) ; la
+    // série est celle de la trace entière, sans coupure : segments et total la lisent, et leur somme
+    // tombe exactement sur le total, glissement en cours compris.
     val segments: StateFlow<List<Segment>> = combine(
-        _uiState, _bivouacPoints, effectiveBivouacPoints, activeCalibration,
-    ) { state, committed, points, calibration ->
+        _uiState, effectiveBivouacPoints, activeCalibration,
+    ) { state, points, calibration ->
         val track = (state as? GpxImportUiState.Loaded)?.track
         if (track == null || points.isEmpty()) return@combine emptyList()
-        planificationSegments(track.points, committed, points, calibration)
+        planificationSegments(track.points, points, calibration)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- Banque de traces ---
@@ -278,7 +276,7 @@ class GpxImportViewModel internal constructor(
                     ElevationEstimate.Disabled -> Unit
                     ElevationEstimate.Unavailable -> _elevationEstimateFailed.value = true
                     is ElevationEstimate.Done -> {
-                        val stats = withContext(Dispatchers.Default) { computeTotalStats(estimate.track.points, _bivouacPoints.value) }
+                        val stats = withContext(Dispatchers.Default) { computeTotalStats(estimate.track.points) }
                         applyEstimatedElevation(start, estimate.track, stats)
                     }
                 }
@@ -622,7 +620,7 @@ class GpxImportViewModel internal constructor(
             return
         }
         val (track, points) = opened
-        _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
+        _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points))
         _bivouacPoints.value = points
         _currentBankedId.value = id
         _dirty.value = false
@@ -665,7 +663,7 @@ class GpxImportViewModel internal constructor(
                             write.name,
                             write.track,
                             bivouacs,
-                            computeTotalStats(write.track.points, bivouacs),
+                            computeTotalStats(write.track.points),
                         )
                     }
                 }
@@ -854,7 +852,7 @@ class GpxImportViewModel internal constructor(
         }
         _uiState.value = GpxImportUiState.Loaded(
             plan.track,
-            computeTotalStats(plan.track.points, plan.bivouacPoints),
+            computeTotalStats(plan.track.points),
         )
         _bivouacPoints.value = plan.bivouacPoints
         _currentBankedId.value = null
@@ -933,9 +931,7 @@ class GpxImportViewModel internal constructor(
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         val track = read()
-                        // Sans bivouac (import), aucune coupure : même appel que computeTotalStats
-                        // avec une liste vide.
-                        track to computeTotalStats(track.points, bivouacs)
+                        track to computeTotalStats(track.points)
                     }
                 }
                 _uiState.value = result.fold(
@@ -1024,7 +1020,7 @@ class GpxImportViewModel internal constructor(
                 return@launch
             }
             val (track, points, bankedId) = restored
-            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
+            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points))
             _bivouacPoints.value = points
             _currentBankedId.value = bankedId
             _dirty.value = false
@@ -1036,7 +1032,6 @@ class GpxImportViewModel internal constructor(
         if (current.any { it.trackPointIndex == trackPointIndex }) return
         _bivouacPoints.value = (current + BivouacPoint(UUID.randomUUID().toString(), trackPointIndex))
             .sortedBy { it.trackPointIndex }
-        refreshTotalStatsIfBreaksChanged(current)
         _dirty.value = true
         persistCurrentState()
     }
@@ -1044,7 +1039,6 @@ class GpxImportViewModel internal constructor(
     fun removeBivouacPoint(id: String) {
         val previous = _bivouacPoints.value
         _bivouacPoints.value = previous.filterNot { it.id == id }
-        refreshTotalStatsIfBreaksChanged(previous)
         _dirty.value = true
         persistCurrentState()
     }
@@ -1055,7 +1049,6 @@ class GpxImportViewModel internal constructor(
         _bivouacPoints.value = previous
             .map { if (it.id == id) it.copy(trackPointIndex = newTrackPointIndex) else it }
             .sortedBy { it.trackPointIndex }
-        refreshTotalStatsIfBreaksChanged(previous)
         _dirty.value = true
         persistCurrentState()
     }
@@ -1081,7 +1074,7 @@ class GpxImportViewModel internal constructor(
         val bivouacs = reversedBivouacPoints(_bivouacPoints.value, track.points.size)
         _dragPreview.value = null
         _bivouacPoints.value = bivouacs
-        _uiState.value = state.copy(track = reversed, stats = computeTotalStats(reversed.points, bivouacs))
+        _uiState.value = state.copy(track = reversed, stats = computeTotalStats(reversed.points))
         _dirty.value = true
         persistCurrentState()
     }
@@ -1147,50 +1140,33 @@ class GpxImportViewModel internal constructor(
             .sortedBy { it.trackPointIndex }
     }
 
-    private fun computeTotalStats(points: List<TrackPoint>, bivouacs: List<BivouacPoint>): TrackStats =
-        planificationTotalStats(points, bivouacs, activeCalibration.value)
-
-    /**
-     * RIC-114 : Loaded.stats est un instantané pris à l'ouverture, mais ses coupures dépendent des
-     * bivouacs : retirer ou déplacer celui d'une coupure d'enregistrement change la série. Sans ce
-     * recalcul, la somme des segments (qui suivent les bivouacs) ne tomberait plus sur le total.
-     * Rien n'est recalculé quand les coupures ne changent pas, le cas courant.
-     */
-    private fun refreshTotalStatsIfBreaksChanged(previous: List<BivouacPoint>) {
-        val state = _uiState.value as? GpxImportUiState.Loaded ?: return
-        val points = state.track.points
-        if (planificationSeriesBreaks(points, previous) == planificationSeriesBreaks(points, _bivouacPoints.value)) return
-        _uiState.value = state.copy(stats = computeTotalStats(points, _bivouacPoints.value))
-    }
+    private fun computeTotalStats(points: List<TrackPoint>): TrackStats =
+        planificationTotalStats(points, activeCalibration.value)
 }
 
 /**
- * RIC-114 : statistiques d'un segment de Planification = plage d'index de la série commune de la
- * trace ENTIÈRE, et non plus un `compute` sur chaque sous-liste (qui relissait chaque segment
+ * RIC-114, RIC-265 : statistiques d'un segment de Planification = plage d'index de la série commune
+ * de la trace ENTIÈRE, et non un `compute` sur chaque sous-liste (qui relisait chaque segment
  * séparément, bords tronqués à chaque bivouac) : les deltas se partitionnent et la distance se
- * télescope, donc la somme des segments égale [planificationTotalStats], exactement. Coupures de
- * la série : celles des bivouacs validés [committed] ; bornes : [bivouacs], glissement en cours
- * compris (voir GpxImportViewModel.segments). Pur, pour être testé sans ViewModel.
+ * télescope, donc la somme des segments égale [planificationTotalStats], exactement. Un parcours de
+ * la Planification est purement géométrique : la série n'a aucune coupure, les heures des points ne
+ * sont pas lues. Bornes : [bivouacs], glissement en cours compris (voir GpxImportViewModel.segments).
+ * Pur, pour être testé sans ViewModel.
  */
 internal fun planificationSegments(
     points: List<TrackPoint>,
-    committed: List<BivouacPoint>,
     bivouacs: List<BivouacPoint>,
     calibration: SpeedCalibration,
 ): List<Segment> {
-    val series = TrackStatsCalculator.series(points, planificationSeriesBreaks(points, committed))
+    val series = TrackStatsCalculator.series(points)
     val boundaries = listOf(0) + bivouacs.map { it.trackPointIndex } + listOf(points.lastIndex)
     return boundaries.zipWithNext { start, end ->
         Segment(points.subList(start, end + 1), series.statsBetween(start, end, calibration))
     }
 }
 
-/** RIC-114 : le total de la Planification, sur la même série que les segments et le profil. */
+/** RIC-114, RIC-265 : le total de la Planification, sur la même série (sans coupure) que les segments et le profil. */
 internal fun planificationTotalStats(
     points: List<TrackPoint>,
-    bivouacs: List<BivouacPoint>,
     calibration: SpeedCalibration,
-): TrackStats = TrackStatsCalculator.compute(points, calibration, planificationSeriesBreaks(points, bivouacs))
-
-private fun planificationSeriesBreaks(points: List<TrackPoint>, bivouacs: List<BivouacPoint>): Set<Int> =
-    DayJunctions.planificationSeriesBreaks(points, bivouacs.map { it.trackPointIndex })
+): TrackStats = TrackStatsCalculator.compute(points, calibration)

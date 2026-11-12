@@ -68,7 +68,7 @@ class GpxImportCreatedRouteTest {
         assertEquals(route.points, state.track.points)
         // Distance et dénivelé seulement : la durée dépend de la calibration, que DataStore livre
         // de façon asynchrone (même comportement qu'importGpx, hors sujet ici).
-        val expected = planificationTotalStats(route.points, emptyList(), viewModel.activeCalibration.value)
+        val expected = planificationTotalStats(route.points, viewModel.activeCalibration.value)
         assertEquals(expected.distanceMeters, state.stats.distanceMeters, 1e-9)
         assertEquals(expected.elevationGainMeters, state.stats.elevationGainMeters, 1e-9)
         assertEquals(expected.elevationLossMeters, state.stats.elevationLossMeters, 1e-9)

@@ -46,9 +46,17 @@ class PlanificationBivouacOnSparseTrackReproductionTest {
     }
 
     private fun totals(points: List<TrackPoint>, bivouacIndex: Int?): Totals {
-        val bivouacs = bivouacIndex?.let { listOf(BivouacPoint("b", it)) } ?: emptyList()
-        val stats = planificationTotalStats(points, bivouacs, calibration)
-        return Totals(stats.distanceMeters, stats.elevationGainMeters, stats.elevationLossMeters)
+        if (bivouacIndex == null) {
+            val stats = planificationTotalStats(points, calibration)
+            return Totals(stats.distanceMeters, stats.elevationGainMeters, stats.elevationLossMeters)
+        }
+        // Avec un bivouac : la somme des segments (RIC-265, le total ne dépend plus des bivouacs).
+        val segments = planificationSegments(points, listOf(BivouacPoint("b", bivouacIndex)), calibration)
+        return Totals(
+            segments.sumOf { it.stats.distanceMeters },
+            segments.sumOf { it.stats.elevationGainMeters },
+            segments.sumOf { it.stats.elevationLossMeters },
+        )
     }
 
     private fun assertBivouacLosesNothing(points: List<TrackPoint>, bivouacIndex: Int) {

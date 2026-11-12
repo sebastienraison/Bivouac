@@ -51,7 +51,7 @@ class RouteAnchorPersistenceTest {
     )
     private val track = HikeTrack("Parcours test", points, anchors)
     private val bivouacs = listOf(BivouacPoint("b1", 2))
-    private val stats = planificationTotalStats(points, bivouacs, SpeedCalibration.DEFAULT)
+    private val stats = planificationTotalStats(points, SpeedCalibration.DEFAULT)
 
     @Before
     fun setUp() = reset()
@@ -88,7 +88,7 @@ class RouteAnchorPersistenceTest {
             listOf(RouteAnchor(0, 45.0, 6.0, AnchorNext.TRAIL), RouteAnchor(2, 45.01, 6.0, null)),
         )
         val newBivouacs = listOf(BivouacPoint("b2", 1))
-        val newStats = planificationTotalStats(newPoints, newBivouacs, SpeedCalibration.DEFAULT)
+        val newStats = planificationTotalStats(newPoints, SpeedCalibration.DEFAULT)
         assertEquals(id, bank.save(id, "Parcours test", newTrack, newBivouacs, newStats))
 
         val entries = bank.list()

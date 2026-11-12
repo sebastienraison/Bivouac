@@ -79,32 +79,30 @@ class TrackStatsInvariantsTest {
     }
 
     @Test
-    fun planificationSegmentsSumToTheTotalAcrossARecordingGap() {
-        // Trek dupliqué depuis le Journal : le lendemain repart à 500 m de l'arrivée de la veille.
+    fun planificationSegmentsSumToTheTotalAcrossAGapBetweenDays() {
+        // Trek dupliqué : le lendemain repart à 500 m de l'arrivée de la veille. Un parcours de la
+        // Planification est géométrique : le saut est compté, dans le total comme dans les segments.
         val first = day(seed = 2L)
         val second = day(seed = 3L, startDistanceMeters = 2744.0, startTime = Instant.parse("2026-07-02T07:00:00Z"))
         val track = first + second
         val bivouacs = listOf(BivouacPoint("pause", 200), BivouacPoint("nuit", first.lastIndex))
-        assertEquals(setOf(first.lastIndex), DayJunctions.planificationSeriesBreaks(track, bivouacs.map { it.trackPointIndex }))
 
         assertSegmentsSumToTotal(track, bivouacs)
-        val total = planificationTotalStats(track, bivouacs, calibration)
-        val withoutBreak = TrackStatsCalculator.compute(track, calibration)
-        assertTrue("le saut non parcouru est exclu du total", total.distanceMeters < withoutBreak.distanceMeters - 400.0)
+        val total = planificationTotalStats(track, calibration)
+        assertEquals("le saut est compté", TrackStatsCalculator.compute(track, calibration).distanceMeters, total.distanceMeters, 0.0)
     }
 
     @Test
     fun planificationSegmentsStillSumToTheTotalWhileABivouacIsBeingDragged() {
-        // Pendant un glissement, les bornes suivent l'aperçu mais les coupures restent celles des
-        // bivouacs validés, comme le total : la somme tombe toujours juste.
+        // Pendant un glissement, les bornes suivent l'aperçu ; la série n'a aucune coupure, comme le
+        // total : la somme tombe toujours juste.
         val first = day(seed = 4L)
         val second = day(seed = 5L, startDistanceMeters = 2000.0)
         val track = first + second
-        val committed = listOf(BivouacPoint("nuit", first.lastIndex))
         val dragged = listOf(BivouacPoint("nuit", first.lastIndex + 37))
 
-        val segments = planificationSegments(track, committed, dragged, calibration)
-        val total = planificationTotalStats(track, committed, calibration)
+        val segments = planificationSegments(track, dragged, calibration)
+        val total = planificationTotalStats(track, calibration)
 
         assertEquals(total.distanceMeters, segments.sumOf { it.stats.distanceMeters }, 1e-6)
         assertEquals(total.elevationGainMeters, segments.sumOf { it.stats.elevationGainMeters }, 1e-6)
@@ -112,8 +110,8 @@ class TrackStatsInvariantsTest {
     }
 
     private fun assertSegmentsSumToTotal(track: List<TrackPoint>, bivouacs: List<BivouacPoint>) {
-        val segments = planificationSegments(track, bivouacs, bivouacs, calibration)
-        val total = planificationTotalStats(track, bivouacs, calibration)
+        val segments = planificationSegments(track, bivouacs, calibration)
+        val total = planificationTotalStats(track, calibration)
 
         assertEquals(bivouacs.size + 1, segments.size)
         assertEquals(total.distanceMeters, segments.sumOf { it.stats.distanceMeters }, 1e-6)
@@ -218,7 +216,7 @@ class TrackStatsInvariantsTest {
         val first = day(seed = 10L)
         val second = day(seed = 11L, startDistanceMeters = 2000.0)
         val track = first + second
-        val breaks = DayJunctions.planificationSeriesBreaks(track, listOf(first.lastIndex))
+        val breaks = DayJunctions.journalSeriesBreaks(listOf(first.lastIndex))
 
         // Ce que le profil trace (ElevationProfile lit TrackStatsCalculator.series avec les mêmes
         // coupures), et ce que les statistiques affichent.
@@ -245,18 +243,18 @@ class TrackStatsInvariantsTest {
         val second = day(seed = 13L, startDistanceMeters = 2000.0)
         val track = first + second
         val bivouacs = listOf(BivouacPoint("midi", 340), BivouacPoint("nuit", first.lastIndex))
-        val breaks = DayJunctions.planificationSeriesBreaks(track, bivouacs.map { it.trackPointIndex })
+        val breaks = emptySet<Int>()
 
         val cache = TrackDistanceCache().apply { bind(breaks, TrackStatsParameters.DEFAULT) }
         val bubble = cache.distancesFor(track)
-        val segments = planificationSegments(track, bivouacs, bivouacs, calibration)
+        val segments = planificationSegments(track, bivouacs, calibration)
 
         assertArrayEquals(TrackStatsCalculator.series(track, breaks).cumulativeDistanceMeters, bubble, 0.0)
         // Au bivouac k, la bulle annonce la somme des segments qui le précèdent ; au dernier point,
         // le total.
         assertEquals(segments[0].stats.distanceMeters, bubble[340], 1e-6)
         assertEquals(segments[0].stats.distanceMeters + segments[1].stats.distanceMeters, bubble[first.lastIndex], 1e-6)
-        assertEquals(planificationTotalStats(track, bivouacs, calibration).distanceMeters, bubble.last(), 1e-6)
+        assertEquals(planificationTotalStats(track, calibration).distanceMeters, bubble.last(), 1e-6)
     }
 
     @Test

@@ -225,11 +225,11 @@ fun ElevationProfile(
     // défaut : au Journal seul le glissement le pose, comme avant.
     cursorOnTap: Boolean = false,
     // Journal : dernier point de chaque jour qui s'achève, sur une sortie de plusieurs fichiers.
-    // Planification : les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks, RIC-223),
-    // pas tous les bivouacs. Ne sert qu'au dessin : recordingGaps n'en garde que celles de plus de 50 m.
+    // Planification (RIC-265) : toujours vide, un parcours est purement géométrique. Ne sert qu'au
+    // dessin : recordingGaps n'en garde que celles de plus de 50 m.
     dayBoundaryIndices: List<Int> = emptyList(),
     // RIC-114 : coupures de la série commune, calculées par l'appelant avec le même helper que
-    // ses statistiques (DayJunctions.journalSeriesBreaks / planificationSeriesBreaks).
+    // ses statistiques (DayJunctions.journalSeriesBreaks) ; vides en Planification (RIC-265).
     seriesBreaks: Set<Int> = emptySet(),
     statsParameters: TrackStatsParameters = TrackStatsParameters.DEFAULT,
     // RIC-146 lot 4 (brief §5) : distance (défaut, comportement inchangé) ou durée. Repli silencieux

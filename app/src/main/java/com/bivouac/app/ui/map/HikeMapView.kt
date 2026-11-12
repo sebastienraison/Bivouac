@@ -307,9 +307,8 @@ fun HikeMapView(
     // coupures entre fichiers. Affichés pour situer les nuits, jamais déplaçables.
     bivouacsReadOnly: Boolean = false,
     // Journal : dernier point de chaque jour qui s'achève, sur une sortie de plusieurs fichiers.
-    // Planification : les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks,
-    // RIC-223), pas tous les bivouacs. Ne sert qu'au dessin : recordingGaps n'en garde que celles
-    // de plus de 50 m.
+    // Planification (RIC-265) : toujours vide, un parcours est purement géométrique. Ne sert qu'au
+    // dessin : recordingGaps n'en garde que celles de plus de 50 m.
     dayBoundaryIndices: List<Int> = emptyList(),
     // RIC-114 : coupures de la série commune (voir TrackSeries), calculées par l'appelant avec le
     // même helper que son profil et ses statistiques : la bulle du curseur et le rayon des photos

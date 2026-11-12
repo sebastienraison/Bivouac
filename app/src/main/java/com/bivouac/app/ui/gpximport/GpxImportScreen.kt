@@ -87,7 +87,6 @@ import com.bivouac.app.data.gpx.GpxExporter
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.model.AppLocale
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.weather.MeteoblueLink
 import com.bivouac.app.gpximport.CloseConfirmationReason
 import com.bivouac.app.gpximport.GpxImportUiState
@@ -546,27 +545,16 @@ fun GpxImportScreen(
                 .fillMaxSize()
                 .onGloballyPositioned { mapBoxTopPx = it.positionInRoot().y },
         ) {
-            val planificationBreaks = remember(loaded.track, bivouacPoints) {
-                DayJunctions.planificationSeriesBreaks(loaded.track.points, bivouacPoints.map { it.trackPointIndex })
-            }
             // RIC-23 (lot P1) : curseur du profil, remis à zéro quand le parcours se ferme (la branche
             // quitte la composition) ou qu'un autre s'ouvre (clé : la trace). Jamais enregistré.
             val profileCursor = remember(loaded.track) { PlanificationCursor() }
             HikeMapView(
                 track = loaded.track,
                 bivouacPoints = bivouacPoints,
-                // RIC-126, RIC-223 : un trek multi-jours dupliqué depuis le Journal (RIC-40) place un
-                // bivouac à chaque jonction de jour d'origine ; l'enregistrement peut s'y être
-                // arrêté loin du camp, et le tracé continu mentirait (comme RIC-120 l'a corrigé
-                // côté Journal). On ne passe donc pas tous les bivouacs à la carte, mais seulement
-                // les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks) : un
-                // bivouac posé à la main, sur un itinéraire sans heures ou sur un trou qui n'est
-                // pas une nuit, n'en est pas une. DayJunctions.recordingGaps y applique ensuite
-                // son seuil de 50 m, pour le dessin seul : pas de pointillé sous 50 m.
-                dayBoundaryIndices = remember(planificationBreaks) { planificationBreaks.sorted() },
-                // RIC-114 : mêmes coupures que le total, les segments et le profil (voir
-                // GpxImportViewModel.planificationBreaks) : la bulle affiche la distance de l'axe.
-                seriesBreaks = planificationBreaks,
+                // RIC-265 : un parcours de la Planification est purement géométrique : ni jonction de
+                // jour, ni coupure de série (dayBoundaryIndices et seriesBreaks restent vides). Les
+                // bivouacs, même ceux d'un trek dupliqué, ne coupent rien : le tracé est continu, la
+                // distance du total, des segments, du profil et de la bulle est la même.
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
                 visibleHeightPx = visibleMapHeightPx,

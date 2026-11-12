@@ -178,12 +178,12 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
      * l'assemblage est refusé.
      */
     fun totalStats(calibration: SpeedCalibration): TrackStats? =
-        assembledPoints()?.let { planificationTotalStats(it, emptyList(), calibration) }
+        assembledPoints()?.let { planificationTotalStats(it, calibration) }
 
     /** Même calcul sur les seuls points du tronçon [legIndex] ; null s'il n'est pas calculé. */
     fun legStats(legIndex: Int, calibration: SpeedCalibration): TrackStats? {
         val state = legs.getOrNull(legIndex)?.state as? LegState.Computed ?: return null
-        return planificationTotalStats(state.points, emptyList(), calibration)
+        return planificationTotalStats(state.points, calibration)
     }
 
     /**
