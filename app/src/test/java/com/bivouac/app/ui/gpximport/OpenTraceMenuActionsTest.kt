@@ -14,8 +14,8 @@ class OpenTraceMenuActionsTest {
     // Une trace avec points d'appui, pas (encore) modifiable par « Modifier le parcours ».
     private val ordinary = listOf(
         OpenTraceMenuAction.RENAME,
-        OpenTraceMenuAction.DUPLICATE,
         OpenTraceMenuAction.REVERSE,
+        OpenTraceMenuAction.DUPLICATE,
         OpenTraceMenuAction.EXPORT,
         OpenTraceMenuAction.DELETE,
     )
@@ -24,8 +24,8 @@ class OpenTraceMenuActionsTest {
     private val withMakeEditable = listOf(
         OpenTraceMenuAction.RENAME,
         OpenTraceMenuAction.MAKE_EDITABLE,
-        OpenTraceMenuAction.DUPLICATE,
         OpenTraceMenuAction.REVERSE,
+        OpenTraceMenuAction.DUPLICATE,
         OpenTraceMenuAction.EXPORT,
         OpenTraceMenuAction.DELETE,
     )
@@ -39,13 +39,13 @@ class OpenTraceMenuActionsTest {
     ) = openTraceMenuActions(isBanked, hasRouteAnchors, elevationAvailable, nonFreeFeaturesDisabled, pointCount)
 
     @Test
-    fun aBankedRouteWithAnchorsGetsEditBetweenRenameAndDuplicate() {
+    fun aBankedRouteWithAnchorsGetsEditThenReverseBetweenRenameAndDuplicate() {
         assertEquals(
             listOf(
                 OpenTraceMenuAction.RENAME,
                 OpenTraceMenuAction.EDIT_ROUTE,
-                OpenTraceMenuAction.DUPLICATE,
                 OpenTraceMenuAction.REVERSE,
+                OpenTraceMenuAction.DUPLICATE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -93,14 +93,14 @@ class OpenTraceMenuActionsTest {
     // --- Lot F2 : « Estimer l'altitude » ---
 
     @Test
-    fun makeEditableComesBeforeEstimateWhichComesBeforeDuplicate() {
+    fun makeEditableThenReverseComeBeforeEstimateWhichComesBeforeDuplicate() {
         assertEquals(
             listOf(
                 OpenTraceMenuAction.RENAME,
                 OpenTraceMenuAction.MAKE_EDITABLE,
+                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.ESTIMATE_ELEVATION,
                 OpenTraceMenuAction.DUPLICATE,
-                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -109,14 +109,14 @@ class OpenTraceMenuActionsTest {
     }
 
     @Test
-    fun estimateComesAfterEditRouteAndBeforeDuplicate() {
+    fun estimateComesAfterEditRouteAndReverseAndBeforeDuplicate() {
         assertEquals(
             listOf(
                 OpenTraceMenuAction.RENAME,
                 OpenTraceMenuAction.EDIT_ROUTE,
+                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.ESTIMATE_ELEVATION,
                 OpenTraceMenuAction.DUPLICATE,
-                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -138,13 +138,21 @@ class OpenTraceMenuActionsTest {
 
     // --- Lot Q : « Inverser le parcours » ---
 
+    // Recette du 12/11 : juste sous l'entrée de modification (ou sous Renommer quand il n'y en a pas),
+    // donc avant « Estimer l'altitude » et « Dupliquer ».
     @Test
-    fun reverseComesJustAfterDuplicateForAnyTraceOfTwoPointsOrMore() {
+    fun reverseComesJustBelowTheEditEntryForAnyTraceOfTwoPointsOrMore() {
         for (banked in listOf(true, false)) {
             for (anchors in listOf(true, false)) {
                 val a = actions(isBanked = banked, hasRouteAnchors = anchors, elevationAvailable = false)
-                assertEquals(a.indexOf(OpenTraceMenuAction.DUPLICATE) + 1, a.indexOf(OpenTraceMenuAction.REVERSE))
-                assertEquals(OpenTraceMenuAction.EXPORT, a[a.indexOf(OpenTraceMenuAction.REVERSE) + 1])
+                val above = a[a.indexOf(OpenTraceMenuAction.REVERSE) - 1]
+                val expectedAbove = when {
+                    banked && anchors -> OpenTraceMenuAction.EDIT_ROUTE
+                    !anchors -> OpenTraceMenuAction.MAKE_EDITABLE
+                    else -> OpenTraceMenuAction.RENAME
+                }
+                assertEquals(expectedAbove, above)
+                assertTrue(a.indexOf(OpenTraceMenuAction.REVERSE) < a.indexOf(OpenTraceMenuAction.DUPLICATE))
             }
         }
     }

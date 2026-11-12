@@ -317,7 +317,7 @@ internal fun ThreeStopPlanificationDetail(
 }
 
 /** RIC-23 (lot D3) : les entrées du menu ⋮ de la trace ouverte, dans l'ordre d'affichage. */
-internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, ESTIMATE_ELEVATION, DUPLICATE, REVERSE, EXPORT, DELETE }
+internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, REVERSE, ESTIMATE_ELEVATION, DUPLICATE, EXPORT, DELETE }
 
 /**
  * « Modifier le parcours » entre Renommer et Dupliquer, seulement si la trace ouverte est une entrée
@@ -333,7 +333,9 @@ internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, EST
  * exclusifs), pour une trace SANS points d'appui et d'au moins deux points ([pointCount]), banquée
  * ou non, que BRouter soit installé ou non (c'est la sonde qui le dira).
  *
- * Lot Q : « Inverser le parcours » juste après « Dupliquer », pour toute trace d'au moins deux points.
+ * Lot Q : « Inverser le parcours » pour toute trace d'au moins deux points, juste sous « Modifier le
+ * parcours » ou « Rendre la trace modifiable » (recette du 12/11), donc avant « Estimer l'altitude » ;
+ * sous « Renommer » quand aucune des deux n'est proposée.
  */
 internal fun openTraceMenuActions(
     isBanked: Boolean,
@@ -345,10 +347,10 @@ internal fun openTraceMenuActions(
     add(OpenTraceMenuAction.RENAME)
     if (isBanked && hasRouteAnchors) add(OpenTraceMenuAction.EDIT_ROUTE)
     if (!hasRouteAnchors && pointCount >= 2) add(OpenTraceMenuAction.MAKE_EDITABLE)
+    // Lot Q : juste sous l'entrée de modification, pour toute trace d'au moins deux points, créée ici ou importée.
+    if (pointCount >= 2) add(OpenTraceMenuAction.REVERSE)
     if (!elevationAvailable && !nonFreeFeaturesDisabled) add(OpenTraceMenuAction.ESTIMATE_ELEVATION)
     add(OpenTraceMenuAction.DUPLICATE)
-    // Lot Q : juste après Dupliquer, pour toute trace d'au moins deux points, créée ici ou importée.
-    if (pointCount >= 2) add(OpenTraceMenuAction.REVERSE)
     add(OpenTraceMenuAction.EXPORT)
     add(OpenTraceMenuAction.DELETE)
 }

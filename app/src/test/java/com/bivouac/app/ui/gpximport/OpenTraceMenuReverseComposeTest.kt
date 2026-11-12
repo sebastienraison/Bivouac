@@ -54,7 +54,7 @@ class OpenTraceMenuReverseComposeTest {
         rule.onNodeWithContentDescription(appContext.getString(R.string.journal_detail_menu_description)).performClick()
 
     @Test
-    fun theEntryComesAfterDuplicateAndCallsItsCallback() {
+    fun theEntryComesBeforeDuplicateAndCallsItsCallback() {
         var reversed = 0
         setRow(onReverse = { reversed++ })
         openMenu()
@@ -64,9 +64,9 @@ class OpenTraceMenuReverseComposeTest {
         reverse.assertIsDisplayed()
         val duplicateTop = duplicate.fetchSemanticsNode().boundsInRoot.top
         val reverseTop = reverse.fetchSemanticsNode().boundsInRoot.top
-        val exportTop = rule.onNodeWithText(appContext.getString(R.string.planification_menu_export)).fetchSemanticsNode().boundsInRoot.top
-        assertTrue("après Dupliquer", reverseTop > duplicateTop)
-        assertTrue("avant Exporter", reverseTop < exportTop)
+        val editTop = rule.onNodeWithText(appContext.getString(R.string.route_edit_menu_item)).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("après Modifier le parcours", reverseTop > editTop)
+        assertTrue("avant Dupliquer", reverseTop < duplicateTop)
         reverse.performClick()
         assertEquals(1, reversed)
     }
