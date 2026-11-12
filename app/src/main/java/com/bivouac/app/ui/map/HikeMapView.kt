@@ -1726,6 +1726,56 @@ private fun cursorMarker(
 }
 
 /**
+ * RIC-23 (lot P2) : le repère du curseur du profil pour une carte qui n'est pas HikeMapView (celle de
+ * la création de parcours), sans recopier ni le repère ni la bulle : mêmes [cursorMarker] (repère
+ * `ic_marker_cursor`), [CursorInfoWindow] (distance, altitude, croix) et texte de la bulle
+ * ([cursorBubbleContent]) que le Journal et la Planification. Inerte comme en Planification : le
+ * repère ne prend aucun toucher et ne se déplace pas sur la carte, seule la croix de la bulle agit.
+ * Une instance par MapView : elle porte la fenêtre de la bulle, qui est une vraie vue de la carte.
+ */
+internal class InertCursorLayer(private val mapView: MapView) {
+    private val infoWindow = CursorInfoWindow(mapView)
+    private val dragState = CursorDragState()
+    private val distanceCache = TrackDistanceCache()
+    private var generation = 0
+
+    /**
+     * À appeler à chaque rendu des overlays : ferme la bulle, puis rend le repère de [cursorIndex] dans
+     * [points] (la liste dont le profil est tiré), ou null s'il n'y en a pas. Le repère est à ajouter
+     * AVANT l'overlay d'événements, qui doit rester le dernier. [onCleared] : la croix de la bulle.
+     */
+    fun render(points: List<TrackPoint>, cursorIndex: Int?, onCleared: () -> Unit): Marker? {
+        generation++
+        infoWindow.close()
+        if (cursorIndex == null || cursorIndex !in points.indices) return null
+        val density = mapView.context.resources.displayMetrics.density
+        val geoPoints = points.map { GeoPoint(it.latitude, it.longitude) }
+        infoWindow.onCloseClick = onCleared
+        val marker = cursorMarker(
+            mapView, points, geoPoints, cursorIndex, density, {}, infoWindow, dragState, distanceCache,
+            emptyList(), emptySet(), draggable = false, inert = true,
+        )
+        val content = cursorBubbleContent(mapView.context, points, cursorIndex, distanceCache, emptyList(), emptySet())
+        val position = geoPoints[cursorIndex]
+        val token = generation
+        // Même raison que dans renderTrack : rouvrir au cadre suivant pour que notre bulle gagne. Un
+        // rendu ultérieur (curseur retiré ou déplacé) invalide ce rappel.
+        mapView.postDelayed({
+            if (token != generation) return@postDelayed
+            InfoWindow.closeAllInfoWindowsOn(mapView)
+            infoWindow.open(content, position, 0, cursorBubbleOffsetY(density))
+        }, 100L)
+        return marker
+    }
+
+    /** Ferme la bulle à la disparition de la carte. */
+    fun dispose() {
+        generation++
+        infoWindow.close()
+    }
+}
+
+/**
  * RIC-43 (perf) : les distances cumulées de la trace affichée, calculées une fois puis réutilisées.
  *
  * cursorBubbleContent en a besoin à chaque changement d'index pendant un glissement de curseur,

@@ -101,6 +101,8 @@ internal fun RouteCreationPanel(
     onTopMeasured: (Int) -> Unit,
     modifier: Modifier = Modifier,
     profilePoints: List<TrackPoint>? = null,
+    cursorIndex: Int? = null,
+    onCursorDragged: (Int) -> Unit = {},
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -167,6 +169,9 @@ internal fun RouteCreationPanel(
                     ElevationProfile(
                         points = profilePoints,
                         bivouacPoints = emptyList(),
+                        cursorIndex = cursorIndex,
+                        onCursorDragged = onCursorDragged,
+                        cursorOnTap = true,
                         modifier = profileModifier,
                         // L'axe finit sur la distance des statistiques : mêmes points, aucune coupure.
                         elevationAvailable = stats?.elevationAvailable ?: true,

@@ -39,6 +39,7 @@ import com.bivouac.app.route.RoutePoint
 import com.bivouac.app.ui.map.DEFAULT_CENTER_LAT
 import com.bivouac.app.ui.map.DEFAULT_CENTER_LON
 import com.bivouac.app.ui.map.EsriAttributionLink
+import com.bivouac.app.ui.map.InertCursorLayer
 import com.bivouac.app.ui.map.MAX_ZOOM
 import com.bivouac.app.ui.map.MIN_ZOOM
 import com.bivouac.app.ui.map.MapLayer
@@ -138,6 +139,12 @@ internal fun RouteCreationMap(
     topInsetPx: Int = 0,
     // Lot G2, mode résultat : la trace d'origine, dessinée en gris sous les tronçons ; vide ailleurs.
     originTrack: List<TrackPoint> = emptyList(),
+    // RIC-23 (lot P2) : le curseur du profil, un index dans [cursorPoints] (la liste dont le profil est
+    // tiré). Le repère est inerte : aucun toucher, aucun déplacement ; la croix de la bulle appelle
+    // [onCursorCleared].
+    cursorPoints: List<TrackPoint> = emptyList(),
+    cursorIndex: Int? = null,
+    onCursorCleared: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -172,6 +179,7 @@ internal fun RouteCreationMap(
     val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
     val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density) }
     val computingLines = remember(mapView) { ComputingLegLines() }
+    val cursorLayer = remember(mapView) { InertCursorLayer(mapView) }
 
     // Lot D3 : l'indicateur de calcul. Ne tourne que pendant qu'un tronçon calcule (la clé change
     // dès que le dernier a répondu : l'effet est annulé, plus rien ne bouge ni ne se redessine) et
@@ -228,7 +236,7 @@ internal fun RouteCreationMap(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, mapView) {
+    DisposableEffect(lifecycleOwner, mapView, cursorLayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
@@ -239,6 +247,7 @@ internal fun RouteCreationMap(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            cursorLayer.dispose()
             mapView.onDetach()
         }
     }
@@ -252,7 +261,8 @@ internal fun RouteCreationMap(
                     view.setTileSource(selectedLayer.tileSource)
                     lastLayer.value = selectedLayer
                 }
-                renderRoute(view, draft, bivouacs, originTrack, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines)
+                val cursorMarker = cursorLayer.render(cursorPoints, cursorIndex, onCursorCleared)
+                renderRoute(view, draft, bivouacs, originTrack, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines, cursorMarker)
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
@@ -334,6 +344,7 @@ private fun renderRoute(
     eventsOverlay: MapEventsOverlay,
     attributionTopInsetDp: Float,
     computingLines: ComputingLegLines,
+    cursorMarker: Marker? = null,
 ) {
     val context = mapView.context
     val density = context.resources.displayMetrics.density
@@ -410,6 +421,9 @@ private fun renderRoute(
             mapView.overlays.add(waypointMarker(mapView, points[i].toTrackPoint()))
         }
     }
+
+    // RIC-23 (lot P2) : le repère du curseur du profil, au-dessus des marqueurs, inerte aux touchers.
+    if (cursorMarker != null) mapView.overlays.add(cursorMarker)
 
     // En dernier : reçoit tout toucher en premier.
     mapView.overlays.add(eventsOverlay)

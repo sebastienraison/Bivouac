@@ -82,7 +82,7 @@ import com.bivouac.app.ui.map.MapLayer
  * de nommage, prérempli, puis [onRouteDone] crée une NOUVELLE entrée de la banque, bivouacs replacés.
  *
  * Lot P2 : ce panneau est le tiroir à crans partagé (Synthèse à l'ouverture, Profil avec le profil d'altitude
- * du parcours).
+ * du parcours et son curseur sur la carte).
  *
  * Lot L : un seul panneau en bas ([RouteCreationPanel]) remplace la carte de titre, le cartouche inversé et le
  * bouton « Parcours terminé » ; la disquette enregistre, la croix ouvre le dialogue de fermeture de la
@@ -142,11 +142,13 @@ fun RouteCreationScreen(
     val shownMissingHolder = remember { intArrayOf(0) }
     shownMissingHolder[0] = nextShownMissingElevationLegs(shownMissingHolder[0], state.totalStats, state.missingElevationLegs, draft)
     val shownMissingElevationLegs = shownMissingHolder[0]
-    // Lot P2 : le profil. Les points du profil suivent la règle des chiffres ci-dessus
-    // (mêmes points, donc l'axe finit sur la distance affichée).
+    // Lot P2 : le profil et le curseur. Les points du profil suivent la règle des chiffres ci-dessus
+    // (mêmes points, donc l'axe finit sur la distance affichée). Le curseur s'efface avec le brouillon.
     val shownProfileHolder = remember { arrayOfNulls<List<TrackPoint>>(1) }
     shownProfileHolder[0] = nextShownProfilePoints(shownProfileHolder[0], draft)
     val shownProfilePoints = shownProfileHolder[0]
+    val profileCursor = remember { RouteProfileCursor() }
+    LaunchedEffect(draft) { profileCursor.draftChanged(draft) }
 
     // Mode modification : l'entrée n'a plus de points d'appui valides. Aucun texte n'est prévu pour
     // ce cas : l'écran se ferme, rien n'est modifié.
@@ -354,6 +356,9 @@ fun RouteCreationScreen(
                 callbacks = callbacks,
                 visibleHeightPx = visibleMapHeightPx,
                 topInsetPx = mapTopInsetPx,
+                cursorPoints = shownProfilePoints.orEmpty(),
+                cursorIndex = profileCursor.index,
+                onCursorCleared = profileCursor::clear,
             )
         }
 
@@ -398,6 +403,8 @@ fun RouteCreationScreen(
             onSelectLevel = { viewModel.selectRevecLevel(it) },
             onTopMeasured = { panelTopPx = it },
             profilePoints = shownProfilePoints,
+            cursorIndex = profileCursor.index,
+            onCursorDragged = profileCursor::place,
         )
     }
 

@@ -1,7 +1,10 @@
 package com.bivouac.app.ui.route
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.setValue
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.EngineAvailability
@@ -193,4 +196,33 @@ internal fun otherRevecLevel(levels: List<RevecLevel>, shown: RevecLevel): Revec
 internal fun nextShownProfilePoints(previous: List<TrackPoint>?, draft: RouteDraft): List<TrackPoint>? {
     draft.assembledPoints()?.let { return it }
     return if (draft.legs.isEmpty()) null else previous
+}
+
+/**
+ * RIC-23 (lot P2) : le curseur du profil de l'écran de création, un index dans la liste de
+ * [nextShownProfilePoints] ou rien. Posé et déplacé par le profil, retiré par la croix de la bulle de
+ * la carte, et effacé dès que le brouillon change ([draftChanged]) : l'index ne désignerait plus le
+ * même endroit. Jamais enregistré.
+ */
+internal class RouteProfileCursor {
+    var index: Int? by mutableStateOf(null)
+        private set
+
+    private var seenDraft: RouteDraft? = null
+
+    fun place(pointIndex: Int) {
+        index = pointIndex
+    }
+
+    fun clear() {
+        index = null
+    }
+
+    /** Appelé avec chaque brouillon affiché : un autre brouillon que le précédent efface le curseur. */
+    fun draftChanged(draft: RouteDraft) {
+        if (seenDraft !== draft) {
+            seenDraft = draft
+            index = null
+        }
+    }
 }
