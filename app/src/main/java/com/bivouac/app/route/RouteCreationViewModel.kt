@@ -10,6 +10,7 @@ import com.bivouac.app.data.elevation.HttpRangeFetcher
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.prefs.SettingsPreferences
 import com.bivouac.app.route.revec.RevecOrigin
@@ -54,6 +55,10 @@ data class RouteCreationState(
      * seule variante, brouillon déjà modifié, ou brouillon restauré après la mort du processus).
      */
     val revecChoice: RevecLevelChoice? = null,
+    /** RIC-258 (lot R1b) : l'itinéraire du prochain tronçon ([RouteDraft.currentVariant]). */
+    val currentVariant: RouteVariant = RouteVariant.CLASSIC,
+    /** Lot R1b : les indices des tronçons créés par la dernière action, ceux dont l'écran montrera les étiquettes. */
+    val proposedLegIndices: List<Int> = emptyList(),
 )
 
 /** Lot I : les niveaux proposés par le sélecteur, dans l'ordre d'affichage, et celui qui est affiché. */
@@ -159,7 +164,7 @@ class RouteCreationViewModel internal constructor(
     private val _availability = MutableStateFlow(engine.bind())
     val availability: StateFlow<EngineAvailability> = _availability.asStateFlow()
 
-    private val controller = RouteDraftController(engine, viewModelScope, straightLegs)
+    private val controller = RouteDraftController(engine, viewModelScope, straightLegs, RouteVariantDefaults.MARKED_LEVEL)
 
     val activeCalibration: StateFlow<SpeedCalibration> = SettingsPreferences(application).effectiveCalibration
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
@@ -189,6 +194,8 @@ class RouteCreationViewModel internal constructor(
             if (total != null) draft.missingElevationLegCount() else 0,
             originTrack = revec?.origin?.track?.points.orEmpty(),
             revecChoice = revec?.choice?.takeIf { !canUndo }?.let { c -> RevecLevelChoice(c.variants.map { it.level }, c.shown) },
+            currentVariant = draft.currentVariant,
+            proposedLegIndices = draft.proposedLegIndices,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
 
@@ -345,6 +352,26 @@ class RouteCreationViewModel internal constructor(
     fun undo(): Boolean = controller.undo()
 
     fun retryFailedLegs(): Boolean = controller.retryFailedLegs()
+
+    /**
+     * RIC-258 (lot R1b) : retient l'itinéraire [variant], prêt, du tronçon [legIndex] (action
+     * annulable, aucun appel au service) ; voir [RouteDraftController.retain].
+     */
+    fun retainVariant(legIndex: Int, variant: RouteVariant): Boolean = controller.retain(legIndex, variant)
+
+    /**
+     * Lot R1b : demande les autres itinéraires du tronçon [legIndex] (relu d'un fichier, restauré,
+     * sorti de « Rendre modifiable ») ; pas une action ; voir [RouteDraftController.requestOthers].
+     */
+    fun requestOthers(legIndex: Int): Boolean = controller.requestOthers(legIndex)
+
+    /**
+     * Lot R1b : les autres itinéraires du tronçon [legIndex] et ce que la règle de proposition en dit
+     * (réglages de [RouteVariantDefaults]) ; null hors tronçon calculé par les sentiers. Calcul pur, à la
+     * demande : l'écran le lit quand l'état change, pas à chaque résultat d'un autre tronçon.
+     */
+    fun legOthers(legIndex: Int): LegOthers? =
+        controller.draft.value.legOthers(legIndex, RouteVariantDefaults.PROPOSAL_THRESHOLD_PERCENT)
 
     /** En-tête de la fenêtre d'un tronçon : longueur, D+, D-. */
     fun legStats(legIndex: Int): TrackStats? = controller.draft.value.legStats(legIndex, activeCalibration.value)
