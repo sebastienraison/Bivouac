@@ -1,6 +1,7 @@
 package com.bivouac.app.route
 
 import com.bivouac.app.data.gpx.GeoMath
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -268,7 +269,12 @@ class RouteDraftController(
         val d = _draft.value
         val index = d.legs.indexOfFirst { it.id == legId }
         if (index < 0 || d.legs[index].state !is LegState.Computing) return
-        val state = if (result is RoutingResult.Success) LegState.Computed(result.points) else LegState.Failed(result)
+        // Lot R1a : tous les tronçons restent calculés en Classique (le choix de l'itinéraire arrive aux lots suivants).
+        val state = if (result is RoutingResult.Success) {
+            LegState.Computed(result.points, RouteVariant.CLASSIC, result.ways?.measures, result.ways?.difficult.orEmpty())
+        } else {
+            LegState.Failed(result)
+        }
         // Lot H : un tronçon routé rendu recale ses deux points d'appui sur ses points d'accroche,
         // dans l'état courant et dans les états de la pile qui le contiennent. Un même tronçon droit
         // voisin, présent dans plusieurs de ces états, y reçoit le même id neuf.

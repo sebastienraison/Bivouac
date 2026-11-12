@@ -3,8 +3,10 @@ package com.bivouac.app.route
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.AnchorNext
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.RouteAnchor
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.gpximport.planificationTotalStats
 import java.io.ByteArrayInputStream
@@ -30,8 +32,21 @@ internal fun AnchorNext.toLegMode(): LegMode = when (this) {
 sealed interface LegState {
     data object Computing : LegState
 
-    /** Géométrie rendue par le service, extrémités comprises. */
-    data class Computed(val points: List<TrackPoint>) : LegState
+    /**
+     * Géométrie rendue par le service, extrémités comprises.
+     *
+     * RIC-258 (lot R1a) : [variant] est l'itinéraire dont elle est le calcul ([RouteVariant.CLASSIC]
+     * tant que rien d'autre n'est demandé, et pour un tronçon droit, où il ne veut rien dire) ;
+     * [measures] ce que disent les voies du service (null : rien, tronçon droit, réponse sans
+     * `messages`, ou tronçon relu d'un fichier, qui ne les garde pas) ; [difficult] ses passages de
+     * cote 4 ou plus, indices dans [points].
+     */
+    data class Computed(
+        val points: List<TrackPoint>,
+        val variant: RouteVariant = RouteVariant.CLASSIC,
+        val measures: LegMeasures? = null,
+        val difficult: List<DifficultPassage> = emptyList(),
+    ) : LegState
 
     /** Refus du service ; jamais [RoutingResult.Success]. */
     data class Failed(val result: RoutingResult) : LegState
@@ -105,29 +120,56 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
                 latitude = p.latitude,
                 longitude = p.longitude,
                 next = legs.getOrNull(i)?.mode?.toAnchorNext(),
+                variant = legVariant(i),
             )
+        }
+        // Lot R1a : les passages difficiles de chaque tronçon, décalés à leur place dans les points assemblés.
+        val difficult = legs.flatMapIndexed { k, leg ->
+            val state = leg.state as LegState.Computed
+            state.difficult.filter { it.isValidFor(state.points.size) }.map { it.shifted(assembly.legStarts[k]) }
         }
         // Lot F2 : le marqueur « altitudes Copernicus » se pose ici, l'unique endroit où le brouillon
         // devient une trace (création, modification, enregistrement en banque) : au moins un tronçon
         // droit dont l'altitude vient du modèle de terrain.
         val modelElevation = legs.indices.any { straightLegElevation(it) == StraightLegElevation.MODEL }
-        return HikeTrack(name = name, points = assembly.points, anchors = anchors, elevationEstimated = modelElevation)
+        return HikeTrack(
+            name = name,
+            points = assembly.points,
+            anchors = anchors,
+            elevationEstimated = modelElevation,
+            difficultPassages = difficult,
+        )
     }
 
-    /** Les points assemblés et, pour chaque tronçon, l'indice de son dernier point parmi eux. */
-    private class Assembly(val points: List<TrackPoint>, val legEnds: List<Int>)
+    /**
+     * Les points assemblés et, pour chaque tronçon, l'indice de son dernier point parmi eux ; lot R1a :
+     * [legStarts] est l'indice, parmi les points assemblés, de son premier point (le dernier du tronçon
+     * précédent quand la jonction a été fusionnée, ou un indice qui précède le premier point ajouté).
+     */
+    private class Assembly(val points: List<TrackPoint>, val legEnds: List<Int>, val legStarts: List<Int>)
+
+    /** Lot R1a : l'itinéraire du tronçon [i], qui n'a de sens que pour un tronçon calculé par les sentiers. */
+    private fun legVariant(i: Int): RouteVariant {
+        val leg = legs.getOrNull(i) ?: return RouteVariant.CLASSIC
+        if (leg.mode != LegMode.TRAILS) return RouteVariant.CLASSIC
+        return (leg.state as? LegState.Computed)?.variant ?: RouteVariant.CLASSIC
+    }
 
     private fun assemble(): Assembly? {
         if (!isComplete) return null
         val out = ArrayList<TrackPoint>()
         val legEnds = ArrayList<Int>(legs.size)
+        val legStarts = ArrayList<Int>(legs.size)
         for (leg in legs) {
             val pts = (leg.state as LegState.Computed).points
             val skipFirst = out.isNotEmpty() && pts.isNotEmpty() && samePosition(out.last(), pts.first())
+            // Le point `k` du tronçon est, une fois assemblé, à l'indice legStart + k : le premier
+            // s'il est fusionné est celui qui finit le tronçon précédent.
+            legStarts.add(if (skipFirst) out.lastIndex else out.size)
             out.addAll(if (skipFirst) pts.subList(1, pts.size) else pts)
             legEnds.add(out.lastIndex)
         }
-        return Assembly(out, legEnds)
+        return Assembly(out, legEnds, legStarts)
     }
 
     /**
@@ -173,7 +215,23 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
             val points = anchors.map { RoutePoint(it.latitude, it.longitude) }
             val legs = anchors.zipWithNext().mapIndexed { i, (from, to) ->
                 val mode = from.next?.toLegMode() ?: return null
-                RouteLeg(i + 1L, mode, LegState.Computed(track.points.subList(from.pointIndex, to.pointIndex + 1).toList()))
+                val trails = mode == LegMode.TRAILS
+                // Lot R1a : l'itinéraire du tronçon est celui de son point d'appui de départ ; un passage
+                // difficile appartient au tronçon dont les points d'appui l'encadrent (celui qui n'est
+                // encadré par aucun, à cheval sur un point d'appui, n'est rendu à aucun).
+                val difficult = if (!trails) {
+                    emptyList()
+                } else {
+                    track.difficultPassages
+                        .filter { it.startIndex >= from.pointIndex && it.endIndex <= to.pointIndex }
+                        .map { it.shifted(-from.pointIndex) }
+                }
+                val state = LegState.Computed(
+                    points = track.points.subList(from.pointIndex, to.pointIndex + 1).toList(),
+                    variant = if (trails) from.variant else RouteVariant.CLASSIC,
+                    difficult = difficult,
+                )
+                RouteLeg(i + 1L, mode, state)
             }
             return RouteDraft(points, legs)
         }

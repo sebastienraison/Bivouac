@@ -1,10 +1,14 @@
 package com.bivouac.app.route.revec
 
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.EngineAvailability
+import com.bivouac.app.route.LegMeasures
 import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.LegState
+import com.bivouac.app.route.LegWays
 import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.RoutePoint
 import com.bivouac.app.route.RoutingEngine
@@ -123,6 +127,22 @@ class RevectorizerTest {
         assertEquals(0.0, r.summary.straightSharePercent, 0.0)
         assertEquals(2, r.summary.anchorCount)
         assertEquals(1, r.summary.callCount)
+    }
+
+    @Test
+    fun aRoutedLegCarriesItsWaysIntoTheDraftInClassic() {
+        // RIC-258 (lot R1a) : « Rendre modifiable » calcule en Classique ; les passages difficiles de la
+        // réponse arrivent dans l'état calculé du tronçon, comme pour l'écran de création.
+        val track = line(21)
+        val ways = LegWays(LegMeasures(2000.0, 1500.0, 0.0, 500.0, 900.0, 5), listOf(DifficultPassage(4, 9, 5, 450.0)))
+        val engine = ScriptedEngine(track) { a, b -> RoutingResult.Success(track.subList(a, b + 1).toList(), ways) }
+        val r = done(run(engine, track))
+        assertEquals(ways, r.legs.single().ways)
+        val state = r.toDraft().legs.single().state as LegState.Computed
+        assertEquals(RouteVariant.CLASSIC, state.variant)
+        assertEquals(ways.measures, state.measures)
+        assertEquals(ways.difficult, state.difficult)
+        assertEquals(ways.difficult, r.toDraft().toHikeTrack("x")!!.difficultPassages)
     }
 
     @Test

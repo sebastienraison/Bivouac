@@ -2,9 +2,11 @@ package com.bivouac.app.route.revec
 
 import com.bivouac.app.data.gpx.GeoMath
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.LegMode
 import com.bivouac.app.route.LegState
+import com.bivouac.app.route.LegWays
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RouteLeg
 import com.bivouac.app.route.RoutePoint
@@ -48,8 +50,12 @@ sealed interface RevecEvent {
     data class Refining(val attempt: Int, val done: Int, val max: Int) : RevecEvent
 }
 
-/** Un tronçon du parcours produit : son mode et sa géométrie, prête pour [LegState.Computed]. */
-data class RevecLeg(val mode: LegMode, val points: List<TrackPoint>)
+/**
+ * Un tronçon du parcours produit : son mode et sa géométrie, prête pour [LegState.Computed]. RIC-258
+ * (lot R1a) : [ways] porte les mesures et les passages difficiles de la réponse de BRouter dont vient
+ * [points] (null pour une ligne droite), car « Rendre modifiable » calcule en Classique comme les autres.
+ */
+data class RevecLeg(val mode: LegMode, val points: List<TrackPoint>, val ways: LegWays? = null)
 
 /**
  * Lot I (décisions de Seb du 09/11, Q160 et Q161) : les deux niveaux de revectorisation, calculés dans
@@ -117,8 +123,13 @@ data class RevecVariant(
      * comme [RouteDraft.fromHikeTrack] : [com.bivouac.app.route.RouteDraftController.load] les
      * renumérote.
      */
-    fun toDraft(): RouteDraft =
-        RouteDraft(points, legs.mapIndexed { i, leg -> RouteLeg(i + 1L, leg.mode, LegState.Computed(leg.points)) })
+    fun toDraft(): RouteDraft = RouteDraft(
+        points,
+        legs.mapIndexed { i, leg ->
+            val state = LegState.Computed(leg.points, RouteVariant.CLASSIC, leg.ways?.measures, leg.ways?.difficult.orEmpty())
+            RouteLeg(i + 1L, leg.mode, state)
+        },
+    )
 
     /** Les géométries des tronçons mises bout à bout. */
     internal fun geometry(): List<TrackPoint> = legs.flatMap { it.points }
@@ -265,7 +276,7 @@ class Revectorizer(
                 RevecVariant(
                     level = level,
                     points = outcome.positions,
-                    legs = outcome.pieces.map { RevecLeg(it.mode, it.geometry) },
+                    legs = outcome.pieces.map { RevecLeg(it.mode, it.geometry, it.ways) },
                     summary = RevecSummary(
                         chosenAttempt = outcome.stats.attempt,
                         attempts = listOfNotNull(first.levels.getValue(level).stats, second?.levels?.get(level)?.stats),
@@ -291,7 +302,7 @@ class Revectorizer(
 
     private class TrackContext(val points: List<TrackPoint>, val cumulative: DoubleArray, val projection: LocalProjection)
 
-    private class Piece(val start: Int, val end: Int, val mode: LegMode, val geometry: List<TrackPoint>)
+    private class Piece(val start: Int, val end: Int, val mode: LegMode, val geometry: List<TrackPoint>, val ways: LegWays? = null)
 
     /** Le résultat d'un essai pour un niveau. */
     private class LevelOutcome(val pieces: List<Piece>, val positions: List<RoutePoint>, val stats: RevecAttemptStats)
@@ -306,7 +317,7 @@ class Revectorizer(
 
     /** Ce que le moteur retient d'un appel : un recalcul (et son écart) ou un échec du tronçon. */
     private sealed interface CallOutcome {
-        class Routed(val points: List<TrackPoint>, val deviation: Double) : CallOutcome
+        class Routed(val points: List<TrackPoint>, val deviation: Double, val ways: LegWays?) : CallOutcome
 
         data object Failed : CallOutcome
     }
@@ -354,7 +365,7 @@ class Revectorizer(
                     when (val outcome = base[k]) {
                         is CallOutcome.Routed ->
                             if (outcome.deviation <= level.thresholdMeters) {
-                                legs[k] = listOf(RevecPiece(a, b, outcome.points))
+                                legs[k] = listOf(RevecPiece(a, b, outcome.points, outcome.ways))
                             } else {
                                 diverging += k to outcome.points
                             }
@@ -392,7 +403,7 @@ class Revectorizer(
             val spans = mergeStraightPieces(perLeg.flatMap { it!! }, ctx.points, ctx.cumulative, ctx.projection, level.thresholdMeters)
             val positions = recalibratedPositions(spans, ctx.points)
             val pieces = spans.map { span ->
-                span.routed?.let { Piece(span.start, span.end, LegMode.TRAILS, it) }
+                span.routed?.let { Piece(span.start, span.end, LegMode.TRAILS, it, span.ways) }
                     ?: straight(span.start, span.end, positions.getValue(span.start), positions.getValue(span.end))
             }
             val boundaries = listOf(pieces.first().start) + pieces.map { it.end }
@@ -427,7 +438,7 @@ class Revectorizer(
                 val outcome = zoomCall(level, span.start, span.end)
                 when {
                     outcome !is CallOutcome.Routed -> out += RevecPiece(span.start, span.end, null)
-                    outcome.deviation <= threshold -> out += RevecPiece(span.start, span.end, outcome.points)
+                    outcome.deviation <= threshold -> out += RevecPiece(span.start, span.end, outcome.points, outcome.ways)
                     pass == 1 -> out += zoom(level, span.start, span.end, outcome.points, pass = 2)
                     else -> out += RevecPiece(span.start, span.end, null)
                 }
@@ -466,7 +477,7 @@ class Revectorizer(
                     if (result.points.size < 2 || polylineLengthMeters(result.points) < MIN_LENGTH_RATIO * originLength(a, b)) {
                         CallOutcome.Failed
                     } else {
-                        CallOutcome.Routed(result.points, hausdorffMeters(result.points, ctx.points.subList(a, b + 1), ctx.projection))
+                        CallOutcome.Routed(result.points, hausdorffMeters(result.points, ctx.points.subList(a, b + 1), ctx.projection), result.ways)
                     }
                 is RoutingResult.OtherError -> CallOutcome.Failed
                 // Sonde ou série : sans BRouter prêt, ou avec un carré manquant, tout se ferait en

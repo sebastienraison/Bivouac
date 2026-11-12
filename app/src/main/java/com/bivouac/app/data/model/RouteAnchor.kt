@@ -13,13 +13,16 @@ enum class AnchorNext { TRAIL, STRAIGHT }
  *   par l'utilisateur sinon (point entre deux lignes droites). Les parcours enregistrés avant le
  *   lot H portent la position posée, qui peut différer de celle de ce point ; ils se recalent au
  *   premier recalcul d'un de leurs tronçons routés ;
- * - [next] : le mode du tronçon qui le suit, null sur le dernier.
+ * - [next] : le mode du tronçon qui le suit, null sur le dernier ;
+ * - [variant] (RIC-258) : l'itinéraire du tronçon qui le suit. [RouteVariant.CLASSIC] sur le dernier
+ *   point d'appui et sur un tronçon droit, où il ne veut rien dire.
  */
 data class RouteAnchor(
     val pointIndex: Int,
     val latitude: Double,
     val longitude: Double,
     val next: AnchorNext?,
+    val variant: RouteVariant = RouteVariant.CLASSIC,
 ) {
     companion object {
 

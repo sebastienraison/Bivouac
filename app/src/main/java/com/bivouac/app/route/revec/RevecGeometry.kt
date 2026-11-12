@@ -2,6 +2,7 @@ package com.bivouac.app.route.revec
 
 import com.bivouac.app.data.gpx.GeoMath
 import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.route.LegWays
 import com.bivouac.app.route.RoutePoint
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -215,9 +216,10 @@ internal fun cumulativeLengthsMeters(points: List<TrackPoint>): DoubleArray {
 /**
  * Lot H : un morceau [start, end] d'un essai avant la construction des lignes droites : [routed] est
  * la géométrie acceptée d'un tronçon routé, null pour une ligne droite (construite à la fin, depuis
- * les positions recalées).
+ * les positions recalées). RIC-258 (lot R1a) : [ways] dit ce que les voies de [routed] sont (mesures et
+ * passages difficiles de cette géométrie, que les fusions ne changent jamais), null pour une ligne droite.
  */
-internal class RevecPiece(val start: Int, val end: Int, val routed: List<TrackPoint>?) {
+internal class RevecPiece(val start: Int, val end: Int, val routed: List<TrackPoint>?, val ways: LegWays? = null) {
     val straight: Boolean get() = routed == null
 }
 
@@ -270,8 +272,8 @@ internal fun mergeStraightPieces(
         when {
             prev != null && prev.straight -> out[i - 1] = RevecPiece(prev.start, s.end, null)
             next != null && next.straight -> out[i + 1] = RevecPiece(s.start, next.end, null)
-            next != null -> out[i + 1] = RevecPiece(s.start, next.end, next.routed)
-            prev != null -> out[i - 1] = RevecPiece(prev.start, s.end, prev.routed)
+            next != null -> out[i + 1] = RevecPiece(s.start, next.end, next.routed, next.ways)
+            prev != null -> out[i - 1] = RevecPiece(prev.start, s.end, prev.routed, prev.ways)
         }
         out.removeAt(i)
     }

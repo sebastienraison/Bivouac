@@ -230,7 +230,13 @@ internal fun classifyBRouterResponse(raw: String?, readJson: (String) -> BRouter
     if (text.startsWith("{")) {
         return try {
             val track = readJson(text)
-            if (track.points.isEmpty()) RoutingResult.OtherError("BRouter returned an empty track") else RoutingResult.Success(track.points)
+            if (track.points.isEmpty()) {
+                RoutingResult.OtherError("BRouter returned an empty track")
+            } else {
+                // Les voies ne doivent jamais faire échouer un tronçon : sans elles, il est rendu seul.
+                val ways = track.messages?.let { rows -> runCatching { WayAnalysis.analyse(rows, track.points) }.getOrNull() }
+                RoutingResult.Success(track.points, ways)
+            }
         } catch (e: Exception) {
             RoutingResult.OtherError("Unreadable BRouter json: ${e.message}")
         }

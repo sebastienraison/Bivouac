@@ -16,8 +16,12 @@ data class RoutePoint(val latitude: Double, val longitude: Double)
  * dialogues, le moteur n'expose aucun texte destiné à l'utilisateur.
  */
 sealed interface RoutingResult {
-    /** Géométrie du tronçon, extrémités comprises, telle que lue dans la réponse json de BRouter. */
-    data class Success(val points: List<TrackPoint>) : RoutingResult
+    /**
+     * Géométrie du tronçon, extrémités comprises, telle que lue dans la réponse json de BRouter.
+     * [ways] (RIC-258, lot R1a) : ce que disent ses `messages` (mesures et passages difficiles),
+     * null quand la réponse n'en a pas, que son en-tête est incomplet, ou pour un tronçon droit.
+     */
+    data class Success(val points: List<TrackPoint>, val ways: LegWays? = null) : RoutingResult
 
     /** BRouter absent ou invisible : la liaison au service a été refusée. */
     data object NotInstalled : RoutingResult
