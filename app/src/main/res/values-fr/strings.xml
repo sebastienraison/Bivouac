@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v33.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v34.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v33.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v34.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -804,4 +804,7 @@
     <string name="revec_level_prompt">Suivre au mieux :</string>
     <string name="revec_level_close">Trace</string>
     <string name="revec_level_trails">Sentiers</string>
+
+    <!-- Planification (RIC-23, lot Q : inverser le parcours) -->
+    <string name="planification_menu_reverse">Inverser le parcours</string>
 </resources>
