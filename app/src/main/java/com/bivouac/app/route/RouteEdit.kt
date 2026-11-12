@@ -71,11 +71,11 @@ sealed interface EditSaveDecision {
 }
 
 /**
- * « Modification réelle » : les points posés et le mode de chaque tronçon diffèrent de ceux de
+ * « Modification réelle » : les points posés, le mode et l'itinéraire de chaque tronçon diffèrent de ceux de
  * l'entrée à l'ouverture ([baseline]). Un brouillon rendu tel quel, y compris par Annuler ou en
  * reposant un point à l'endroit exact où il était, n'en est pas une.
  */
-fun isRealChange(draft: RouteDraft, baseline: RouteSkeleton): Boolean = draft.skeleton() != baseline
+fun isRealChange(draft: RouteDraft, baseline: RouteSkeleton): Boolean = !draft.skeleton().sameRoute(baseline)
 
 /** La décision d'enregistrement, fonction pure : voir [EditSaveDecision]. */
 fun decideEditSave(draft: RouteDraft, entry: EditedEntry?, baseline: RouteSkeleton?): EditSaveDecision {

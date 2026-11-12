@@ -64,7 +64,7 @@ class RouteDraftControllerTest {
         listOf(A, B, C).forEach { h.controller.addPoint(it) }
         h.succeedAll()
         val before = h.draft
-        val callsBefore = h.engine.calls.size
+        val callsBefore = h.engine.retainedCalls.size
 
         h.controller.movePoint(1, E)
         h.succeedAll()
@@ -72,7 +72,7 @@ class RouteDraftControllerTest {
         h.run()
 
         assertEquals(before, h.draft)
-        assertEquals("annuler un déplacement ne recalcule rien", callsBefore + 2, h.engine.calls.size)
+        assertEquals("annuler un déplacement ne recalcule rien", callsBefore + 2, h.engine.retainedCalls.size)
     }
 
     // --- Insérer ---
@@ -425,7 +425,7 @@ class RouteDraftControllerTest {
         h.controller.undo()
         h.run()
         assertEquals(listOf(true), computed(h.draft))
-        assertEquals("AB et BC seulement", 2, h.engine.calls.size)
+        assertEquals("AB et BC seulement", 2, h.engine.retainedCalls.size)
     }
 
     // --- Échecs ---

@@ -53,19 +53,68 @@ sealed interface LegState {
 }
 
 /**
+ * RIC-258 (lot R1b) : un autre itinéraire d'un tronçon par les sentiers (un de ceux que le tronçon
+ * ne retient pas). « Pas demandé » n'est pas un état : l'itinéraire est alors absent de
+ * [RouteLeg.others].
+ */
+sealed interface OtherRoute {
+    /** Demandé : en file d'attente ou en cours de calcul. */
+    data object Computing : OtherRoute
+
+    /** Refus, délai dépassé ou réponse vide : jamais de message, jamais de relance automatique. */
+    data object Unavailable : OtherRoute
+
+    /** Calculé : de quoi le retenir sans rappeler le service ([measures] null : réponse sans voies). */
+    data class Ready(
+        val points: List<TrackPoint>,
+        val measures: LegMeasures?,
+        val difficult: List<DifficultPassage>,
+    ) : OtherRoute
+}
+
+/**
  * RIC-23 : un tronçon entre deux points consécutifs du brouillon.
  *
  * [id] est l'identité du tronçon et le cœur de l'anti-obsolescence (voir [RouteDraftController]) :
  * attribué une seule fois, jamais réutilisé, et pour un même [id] les deux extrémités et le [mode]
  * ne changent jamais. Toute action qui touche l'un des trois crée un tronçon neuf, d'[id] neuf.
+ * Seule exception, lot R1b : retenir un autre itinéraire change la géométrie d'un tronçon DÉJÀ
+ * calculé (jamais celle d'un tronçon en calcul, seule à recevoir un résultat) : aucune écriture
+ * d'un résultat en vol n'en est faussée, car un résultat porte son itinéraire.
+ *
+ * RIC-258 (lot R1b) : [wanted] est l'itinéraire demandé au service tant que le tronçon n'est pas
+ * calculé ([variant] donne celui du tronçon, quel que soit son état) ; [others] ses autres
+ * itinéraires, jamais le retenu ; [computesOthers] : les autres itinéraires se calculent d'eux-mêmes
+ * dès que le retenu est rendu (tronçon créé par une action, pas relu ni restauré).
  */
-data class RouteLeg(val id: Long, val mode: LegMode, val state: LegState)
+data class RouteLeg(
+    val id: Long,
+    val mode: LegMode,
+    val state: LegState,
+    val wanted: RouteVariant = RouteVariant.CLASSIC,
+    val others: Map<RouteVariant, OtherRoute> = emptyMap(),
+    val computesOthers: Boolean = false,
+) {
+    /** L'itinéraire du tronçon : celui de son tracé s'il est calculé, celui demandé sinon ; Classique pour un tronçon droit. */
+    val variant: RouteVariant
+        get() = when {
+            mode != LegMode.TRAILS -> RouteVariant.CLASSIC
+            else -> (state as? LegState.Computed)?.variant ?: wanted
+        }
+}
 
 /**
  * RIC-23 : le brouillon d'un parcours, immuable. Le tronçon `i` relie `points[i]` à
  * `points[i + 1]`.
  */
-data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
+data class RouteDraft(
+    val points: List<RoutePoint>,
+    val legs: List<RouteLeg>,
+    /** RIC-258 (lot R1b) : l'itinéraire du prochain tronçon ; Classique au départ, puis celui du dernier itinéraire retenu. */
+    val currentVariant: RouteVariant = RouteVariant.CLASSIC,
+    /** RIC-258 (lot R1b) : les tronçons par les sentiers créés par la dernière action (identifiants) ; vide après load et restore. */
+    val proposedLegIds: Set<Long> = emptySet(),
+) {
 
     init {
         require(legs.size == maxOf(0, points.size - 1)) { "${legs.size} legs for ${points.size} points" }
@@ -76,6 +125,9 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
 
     /** « Fermer la boucle » est permis quand le point qui la ferme serait le 3e ou au-delà. */
     val canCloseLoop: Boolean get() = points.size >= 2 && !isLoop
+
+    /** Lot R1b : les indices des tronçons proposés ([proposedLegIds]). */
+    val proposedLegIndices: List<Int> get() = legs.indices.filter { legs[it].id in proposedLegIds }
 
     val isComputing: Boolean get() = legs.any { it.state is LegState.Computing }
 
@@ -196,7 +248,7 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
     }
 
     /** L'état minimal : points et modes, sans géométrie. */
-    fun skeleton(): RouteSkeleton = RouteSkeleton(points, legs.map { it.mode })
+    fun skeleton(): RouteSkeleton = RouteSkeleton(points, legs.map { it.mode }, legs.map { it.variant }, currentVariant)
 
     companion object {
         val EMPTY = RouteDraft(emptyList(), emptyList())
@@ -245,15 +297,34 @@ data class RouteDraft(val points: List<RoutePoint>, val legs: List<RouteLeg>) {
  * un carré, Android peut tuer Bivouac) : les points et le mode de chaque tronçon. La géométrie se
  * recalcule au retour.
  *
+ * RIC-258 (lot R1b, version 2) : [variants] l'itinéraire de chaque tronçon (Classique pour un
+ * tronçon droit) et [currentVariant] le mode en cours du brouillon.
+ *
  * Encodage binaire versionné : 1 octet de version, 4 octets de nombre de points, 16 octets par
  * point (latitude puis longitude en double, sans perte : une boucle fermée le reste après
- * restauration), 1 octet par tronçon. Dix points : 174 octets.
+ * restauration), 1 octet de mode par tronçon, puis (version 2) 1 octet d'itinéraire par tronçon et 1
+ * octet de mode en cours. Dix points : 184 octets. La version 1 (sans les deux derniers) se relit,
+ * tout en Classique.
  */
-data class RouteSkeleton(val points: List<RoutePoint>, val modes: List<LegMode>) {
+data class RouteSkeleton(
+    val points: List<RoutePoint>,
+    val modes: List<LegMode>,
+    val variants: List<RouteVariant> = modes.map { RouteVariant.CLASSIC },
+    val currentVariant: RouteVariant = RouteVariant.CLASSIC,
+) {
 
     init {
         require(modes.size == maxOf(0, points.size - 1)) { "${modes.size} modes for ${points.size} points" }
+        require(variants.size == modes.size) { "${variants.size} variants for ${modes.size} modes" }
     }
+
+    /**
+     * Même parcours : mêmes points, mêmes modes, mêmes itinéraires. Le mode en cours n'en fait pas
+     * partie (il suit les gestes de l'utilisateur sans changer le parcours) : c'est la comparaison
+     * des modes modification et « Rendre modifiable ».
+     */
+    fun sameRoute(other: RouteSkeleton): Boolean =
+        points == other.points && modes == other.modes && variants == other.variants
 
     fun encode(): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -265,23 +336,34 @@ data class RouteSkeleton(val points: List<RoutePoint>, val modes: List<LegMode>)
                 out.writeDouble(p.longitude)
             }
             for (m in modes) out.writeByte(m.ordinal)
+            for (v in variants) out.writeByte(v.ordinal)
+            out.writeByte(currentVariant.ordinal)
         }
         return bytes.toByteArray()
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
+        private const val VERSION_1 = 1
         private val MODES = LegMode.entries
+        private val VARIANTS = RouteVariant.entries
 
-        /** Null si [bytes] n'est pas un squelette lisible de cette version. */
+        /** Null si [bytes] n'est pas un squelette lisible (version 1 ou 2). */
         fun decode(bytes: ByteArray): RouteSkeleton? = try {
             DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-                if (input.readUnsignedByte() != VERSION) return null
+                val version = input.readUnsignedByte()
+                if (version != VERSION && version != VERSION_1) return null
                 val n = input.readInt()
-                if (n < 0 || bytes.size != 5 + 16 * n + maxOf(0, n - 1)) return null
+                if (n < 0) return null
+                val legCount = maxOf(0, n - 1)
+                val expected = 5 + 16 * n.toLong() + legCount + if (version == VERSION) legCount + 1 else 0
+                if (bytes.size.toLong() != expected) return null
                 val points = List(n) { RoutePoint(input.readDouble(), input.readDouble()) }
-                val modes = List(maxOf(0, n - 1)) { MODES.getOrNull(input.readUnsignedByte()) ?: return null }
-                RouteSkeleton(points, modes)
+                val modes = List(legCount) { MODES.getOrNull(input.readUnsignedByte()) ?: return null }
+                if (version == VERSION_1) return RouteSkeleton(points, modes)
+                val variants = List(legCount) { VARIANTS.getOrNull(input.readUnsignedByte()) ?: return null }
+                val current = VARIANTS.getOrNull(input.readUnsignedByte()) ?: return null
+                RouteSkeleton(points, modes, variants, current)
             }
         } catch (e: IOException) {
             null

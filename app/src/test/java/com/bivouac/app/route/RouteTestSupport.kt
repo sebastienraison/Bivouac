@@ -1,5 +1,6 @@
 package com.bivouac.app.route
 
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import kotlin.coroutines.CoroutineContext
@@ -33,14 +34,32 @@ class ManualDispatcher : CoroutineDispatcher() {
  */
 class FakeRoutingEngine : RoutingEngine {
 
-    class Call(val from: RoutePoint, val to: RoutePoint) {
+    /**
+     * RIC-258 (lot R1b) : [variant], [maxRunningSeconds] (null : un tronçon retenu, 5 : un autre
+     * itinéraire) et [markedLevel] sont ceux de l'appel.
+     */
+    class Call(
+        val from: RoutePoint,
+        val to: RoutePoint,
+        val variant: RouteVariant = RouteVariant.CLASSIC,
+        val maxRunningSeconds: Int? = null,
+        val markedLevel: MarkedLevel = MarkedLevel.DEFAULT,
+    ) {
         internal val reply = CompletableDeferred<RoutingResult>()
         var cancelled = false
             internal set
 
-        /** Géométrie : départ, un point intermédiaire, arrivée. */
-        fun succeed(elevationFrom: Double = 1000.0, elevationTo: Double = 1100.0) {
-            reply.complete(RoutingResult.Success(geometry(from, to, elevationFrom, elevationTo)))
+        /**
+         * Géométrie : départ, un point intermédiaire, arrivée ; l'intermédiaire dépend de l'itinéraire
+         * (deux itinéraires ont des tracés distincts, de plus de 10 m). [ways] : ce que disent les voies.
+         */
+        fun succeed(elevationFrom: Double = 1000.0, elevationTo: Double = 1100.0, ways: LegWays? = null) {
+            reply.complete(RoutingResult.Success(geometry(from, to, elevationFrom, elevationTo, variant), ways))
+        }
+
+        /** Le tracé de l'itinéraire [shape] (par exemple celui du Classique : même tracé), avec [ways]. */
+        fun succeedShaped(shape: RouteVariant, ways: LegWays? = null) {
+            reply.complete(RoutingResult.Success(geometry(from, to, 1000.0, 1100.0, shape), ways))
         }
 
         /**
@@ -76,7 +95,7 @@ class FakeRoutingEngine : RoutingEngine {
         variant: RouteVariant,
         markedLevel: MarkedLevel,
     ): RoutingResult {
-        val call = Call(from, to)
+        val call = Call(from, to, variant, maxRunningSeconds, markedLevel)
         calls += call
         try {
             return call.reply.await()
@@ -88,13 +107,16 @@ class FakeRoutingEngine : RoutingEngine {
 
     fun pending(): List<Call> = calls.filter { !it.reply.isCompleted && !it.cancelled }
 
+    /** Les appels d'un tronçon retenu (sans borne de durée). */
+    val retainedCalls: List<Call> get() = calls.filter { it.maxRunningSeconds == null }
+
     companion object {
-        fun geometry(from: RoutePoint, to: RoutePoint, eFrom: Double, eTo: Double): List<TrackPoint> {
+        fun geometry(from: RoutePoint, to: RoutePoint, eFrom: Double, eTo: Double, variant: RouteVariant = RouteVariant.CLASSIC): List<TrackPoint> {
             val start = TrackPoint(from.latitude, from.longitude, eFrom, null)
             val end = TrackPoint(to.latitude, to.longitude, eTo, null)
             val mid = TrackPoint(
                 (from.latitude + to.latitude) / 2 + 0.001,
-                (from.longitude + to.longitude) / 2,
+                (from.longitude + to.longitude) / 2 + 0.0005 * variant.ordinal,
                 (eFrom + eTo) / 2 + 50.0,
                 null,
             )
@@ -151,3 +173,10 @@ class ControllerHarness(straightLegs: StraightLegBuilder = StraightLegBuilder.WI
         run()
     }
 }
+
+/** Des mesures de voies pour les tests : longueur, route et balisé en mètres, cote la plus haute. */
+fun measures(length: Double, road: Double = 0.0, marked: Double = 0.0, sac: Int = 0) =
+    LegMeasures(length, trailMeters = length - road, trackMeters = 0.0, roadMeters = road, markedMeters = marked, maxSac = sac)
+
+fun ways(length: Double, road: Double = 0.0, marked: Double = 0.0, sac: Int = 0, difficult: List<DifficultPassage> = emptyList()) =
+    LegWays(measures(length, road, marked, sac), difficult)

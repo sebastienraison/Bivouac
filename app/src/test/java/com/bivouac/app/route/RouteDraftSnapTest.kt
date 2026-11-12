@@ -55,13 +55,13 @@ class RouteDraftSnapTest {
         assertEquals(listOf(snap(A), snap(B), C), h.draft.points)
         assertTrue(h.draft.points[0].of(first(h.draft, 0)))
         assertTrue(h.draft.points[1].of(last(h.draft, 0)))
-        val callsBefore = h.engine.calls.size
+        val callsBefore = h.engine.retainedCalls.size
 
         h.controller.undo()
         h.run()
         assertEquals("la pile porte la position recalée", listOf(snap(A), snap(B)), h.draft.points)
         assertTrue(h.draft.isComplete)
-        assertEquals("aucun recalcul", callsBefore, h.engine.calls.size)
+        assertEquals("aucun recalcul", callsBefore, h.engine.retainedCalls.size)
     }
 
     @Test
@@ -100,7 +100,7 @@ class RouteDraftSnapTest {
         h.run()
         assertSame(neighbour, h.draft.legs[1])
         assertEquals("le dernier arrivé gagne", snap(B), h.draft.points[1])
-        assertEquals(2, h.engine.calls.size)
+        assertEquals(2, h.engine.retainedCalls.size)
     }
 
     @Test

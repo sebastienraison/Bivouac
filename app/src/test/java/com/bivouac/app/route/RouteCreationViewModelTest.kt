@@ -40,7 +40,7 @@ class RouteCreationViewModelTest {
         assertNotNull(vm.state.value.totalStats)
         assertTrue(vm.state.value.canUndo)
         val stored = handle.get<ByteArray>("route_draft_skeleton")!!
-        assertEquals("quelques octets : 3 points, 2 tronçons", 5 + 16 * 3 + 2, stored.size)
+        assertEquals("quelques octets : 3 points, 2 tronçons", 5 + 16 * 3 + 2 + 2 + 1, stored.size)
 
         val engineAfter = ImmediateRoutingEngine()
         val restored = RouteCreationViewModel(application, handle, engineAfter)

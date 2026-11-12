@@ -86,7 +86,7 @@ class RouteDraftTest {
             listOf(LegMode.TRAILS, LegMode.STRAIGHT, LegMode.TRAILS),
         )
         val bytes = loop.encode()
-        assertEquals(5 + 16 * 4 + 3, bytes.size)
+        assertEquals("version 2 : un octet de mode, un d'itinéraire par tronçon, un de mode en cours", 5 + 16 * 4 + 3 + 3 + 1, bytes.size)
         val back = RouteSkeleton.decode(bytes)
         assertEquals(loop, back)
         assertEquals("la boucle reste exacte", back!!.points.first(), back.points.last())
