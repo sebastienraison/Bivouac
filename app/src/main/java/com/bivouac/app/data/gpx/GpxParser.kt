@@ -111,9 +111,9 @@ object GpxParser {
     @Throws(IOException::class)
     fun parse(input: InputStream): HikeTrack {
         val rawXml = readBounded(input)
-        // RIC-23 : les marques Bivouac (points d'appui) se lisent sur le texte brut, avant la purge
+        // RIC-23 : les marques Bivouac (points d'appui, et passages difficiles du lot R1a) se lisent sur le texte brut, avant la purge
         // ci-dessous qui retire tous les <extensions> pour jpx.
-        val anchorMarks = BivouacGpx.readAnchorMarks(rawXml)
+        val marks = BivouacGpx.readMarks(rawXml)
         // Lot F2 : de même, le marqueur « altitudes Copernicus » de <metadata>.
         val elevationEstimated = BivouacGpx.readElevationEstimated(rawXml)
         val cleanedXml = stripExtensionsBlocks(rawXml)
@@ -138,6 +138,13 @@ object GpxParser {
 
         val name = gpx.tracks().findFirst().orNull()?.name?.orNull()?.let(::decodeEntities)
 
-        return HikeTrack(name = name, points = points, anchors = BivouacGpx.anchorsOn(anchorMarks, points), elevationEstimated = elevationEstimated)
+        return HikeTrack(
+            name = name,
+            points = points,
+            anchors = BivouacGpx.anchorsOn(marks.anchors, points),
+            elevationEstimated = elevationEstimated,
+            // RIC-258 (lot R1a) : les passages difficiles, écartés un à un par HikeTrack s'ils sont invalides.
+            difficultPassages = BivouacGpx.difficultOn(marks.difficult, points),
+        )
     }
 }

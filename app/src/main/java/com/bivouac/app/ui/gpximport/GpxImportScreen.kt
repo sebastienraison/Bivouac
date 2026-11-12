@@ -640,7 +640,14 @@ fun GpxImportScreen(
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
                     runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") { // i18n-ok : message de journal, jamais affiché
-                        GpxExporter.openIntent(context, loaded.track.points, name, loaded.track.anchors, loaded.track.elevationEstimated)
+                        GpxExporter.openIntent(
+                            context,
+                            loaded.track.points,
+                            name,
+                            loaded.track.anchors,
+                            loaded.track.elevationEstimated,
+                            loaded.track.difficultPassages,
+                        )
                     }.fold(
                         onSuccess = { intent -> context.startActivity(intent) },
                         onFailure = viewModel::reportWriteFailure,

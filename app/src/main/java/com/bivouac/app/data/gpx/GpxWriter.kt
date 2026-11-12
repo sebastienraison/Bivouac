@@ -1,5 +1,7 @@
 package com.bivouac.app.data.gpx
 
+import com.bivouac.app.data.model.AnchorNext
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.RouteAnchor
 import com.bivouac.app.data.model.TrackPoint
@@ -18,9 +20,9 @@ object GpxWriter {
             "provided under COPERNICUS by the European Union and ESA; all rights reserved"
     const val COPERNICUS_LICENSE_URL = "https://spacedata.copernicus.eu/"
 
-    /** La trace entière, points d'appui et marqueur d'altitudes Copernicus compris (RIC-23). */
+    /** La trace entière, points d'appui, marqueur d'altitudes Copernicus et passages difficiles compris (RIC-23). */
     fun write(track: HikeTrack, trackName: String): String =
-        write(track.points, trackName, track.anchors, track.elevationEstimated)
+        write(track.points, trackName, track.anchors, track.elevationEstimated, track.difficultPassages)
 
     /**
      * RIC-23 : [anchors] (points d'appui d'un parcours créé dans Bivouac) sont écrits seulement
@@ -32,19 +34,26 @@ object GpxWriter {
      * Lot F2 : [elevationEstimated] ajoute `<metadata>` avant `<trk>` (GPX 1.1), avec `<copyright>`
      * (licence Copernicus) puis, dernier enfant, `<extensions><bivouac:elevation source="copernicus-glo30"/></extensions>` ;
      * l'espace de noms est alors déclaré. Faux : rien ne change.
+     *
+     * RIC-258 (lot R1a) : l'itinéraire d'un tronçon non Classique s'écrit sur son point d'appui
+     * (`variant`), et chaque passage de [difficultPassages] valide pour [points] sur le point où il
+     * commence (`<bivouac:difficult sac length span/>`, après l'éventuel point d'appui, dans le même
+     * `<extensions>`). Sans passage ni itinéraire, le fichier est exactement celui d'avant ce lot.
      */
     fun write(
         points: List<TrackPoint>,
         trackName: String,
         anchors: List<RouteAnchor>? = null,
         elevationEstimated: Boolean = false,
+        difficultPassages: List<DifficultPassage> = emptyList(),
     ): String {
         val valid = RouteAnchor.validOrNull(anchors, points.size)
         val anchorAt = valid?.associateBy { it.pointIndex }.orEmpty()
+        val difficultAt = DifficultPassage.validated(difficultPassages, points.size).associateBy { it.startIndex }
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<gpx version=\"1.1\" creator=\"Bivouac\" xmlns=\"http://www.topografix.com/GPX/1/1\"")
-        if (valid != null || elevationEstimated) {
+        if (valid != null || elevationEstimated || difficultAt.isNotEmpty()) {
             sb.append(" xmlns:").append(BivouacGpx.PREFIX).append("=\"").append(BivouacGpx.NAMESPACE).append('"')
         }
         sb.append(">\n")
@@ -56,7 +65,7 @@ object GpxWriter {
             sb.append("      <trkpt lat=\"").append(point.latitude).append("\" lon=\"").append(point.longitude).append("\">\n")
             point.elevationMeters?.let { sb.append("        <ele>").append(it).append("</ele>\n") }
             point.time?.let { sb.append("        <time>").append(it).append("</time>\n") }
-            anchorAt[index]?.let { appendAnchor(sb, it) }
+            appendExtensions(sb, anchorAt[index], difficultAt[index])
             sb.append("      </trkpt>\n")
         }
         sb.append("    </trkseg>\n")
@@ -76,12 +85,31 @@ object GpxWriter {
         sb.append("  </metadata>\n")
     }
 
+    private fun appendExtensions(sb: StringBuilder, anchor: RouteAnchor?, passage: DifficultPassage?) {
+        if (anchor == null && passage == null) return
+        sb.append("        <extensions>")
+        anchor?.let { appendAnchor(sb, it) }
+        passage?.let { appendDifficult(sb, it) }
+        sb.append("</extensions>\n")
+    }
+
     private fun appendAnchor(sb: StringBuilder, anchor: RouteAnchor) {
-        sb.append("        <extensions><").append(BivouacGpx.PREFIX).append(':').append(BivouacGpx.ANCHOR)
+        sb.append('<').append(BivouacGpx.PREFIX).append(':').append(BivouacGpx.ANCHOR)
         sb.append(" lat=\"").append(decimal(anchor.latitude)).append('"')
         sb.append(" lon=\"").append(decimal(anchor.longitude)).append('"')
         anchor.next?.let { sb.append(" next=\"").append(BivouacGpx.nextValue(it)).append('"') }
-        sb.append("/></extensions>\n")
+        // Rien pour Classique, ni pour un tronçon droit (ni pour le dernier point, qui n'a pas de suite).
+        if (anchor.next == AnchorNext.TRAIL) {
+            BivouacGpx.variantValue(anchor.variant)?.let { sb.append(" variant=\"").append(it).append('"') }
+        }
+        sb.append("/>")
+    }
+
+    private fun appendDifficult(sb: StringBuilder, passage: DifficultPassage) {
+        sb.append('<').append(BivouacGpx.PREFIX).append(':').append(BivouacGpx.DIFFICULT)
+        sb.append(" sac=\"").append(passage.sac).append('"')
+        sb.append(" length=\"").append(Math.round(passage.lengthMeters)).append('"')
+        sb.append(" span=\"").append(passage.endIndex - passage.startIndex).append("\"/>")
     }
 
     // Notation décimale, jamais scientifique (Double.toString écrit 4.0E-4 sous 10^-3), et sans

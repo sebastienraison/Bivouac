@@ -105,4 +105,50 @@ class TrackReversalTest {
         assertEquals(points[3].latitude, reversed.points[moved.trackPointIndex].latitude, 0.0)
         assertEquals(points[3].longitude, reversed.points[moved.trackPointIndex].longitude, 0.0)
     }
+
+    // --- RIC-258 (lot R1a) : itinéraire des tronçons et passages difficiles ---
+
+    private val withVariants = listOf(
+        RouteAnchor(0, 45.0, 6.0, AnchorNext.TRAIL, RouteVariant.MARKED),
+        RouteAnchor(2, 45.002, 6.004, AnchorNext.TRAIL, RouteVariant.SHORTEST),
+        RouteAnchor(5, 45.005, 6.010, AnchorNext.STRAIGHT),
+        RouteAnchor(7, 45.007, 6.014, null),
+    )
+
+    private val passages = listOf(DifficultPassage(0, 2, 4, 150.0), DifficultPassage(3, 5, 6, 90.0))
+
+    private val routed = HikeTrack("Parcours", points, withVariants, difficultPassages = passages)
+
+    @Test
+    fun theVariantStaysOnTheSameLegLikeTheMode() {
+        val reversed = reversedTrack(routed)
+        // Nouveau sens : 0 -> 2 droit (ancien 5 -> 7), 2 -> 5 était 2 -> 5 (SHORTEST), 5 -> 7 était 0 -> 2 (MARKED).
+        assertEquals(
+            listOf(RouteVariant.CLASSIC, RouteVariant.SHORTEST, RouteVariant.MARKED, RouteVariant.CLASSIC),
+            reversed.anchors!!.map { it.variant },
+        )
+        assertEquals(listOf(AnchorNext.STRAIGHT, AnchorNext.TRAIL, AnchorNext.TRAIL, null), reversed.anchors!!.map { it.next })
+    }
+
+    @Test
+    fun eachPassageKeepsItsGradeAndLengthAndItsStartBecomesItsOldEnd() {
+        val reversed = reversedTrack(routed)
+        // n - 1 = 7 : (0, 2) devient (5, 7) ; (3, 5) devient (2, 4) ; triés par début.
+        assertEquals(listOf(DifficultPassage(2, 4, 6, 90.0), DifficultPassage(5, 7, 4, 150.0)), reversed.difficultPassages)
+    }
+
+    @Test
+    fun twoReversalsGiveBackTheStartingTrackWithItsVariantsAndPassages() {
+        val twice = reversedTrack(reversedTrack(routed))
+        assertEquals(routed.anchors, twice.anchors)
+        assertEquals(routed.difficultPassages, twice.difficultPassages)
+        assertEquals(routed.points.map { it.latitude to it.longitude }, twice.points.map { it.latitude to it.longitude })
+    }
+
+    @Test
+    fun aTrackWithoutPassageNorVariantStaysWithout() {
+        val reversed = reversedTrack(created)
+        assertTrue(reversed.difficultPassages.isEmpty())
+        assertTrue(reversed.anchors!!.all { it.variant == RouteVariant.CLASSIC })
+    }
 }
