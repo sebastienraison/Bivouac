@@ -851,6 +851,9 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
      * de bivouac tombent aux jonctions entre jours, voir [DayJunctions] : liste vide pour une
      * trace d'un seul jour, que la Planification ouvre alors comme n'importe quelle trace sans
      * bivouac. Rien n'est écrit ici : la trace du Journal reste telle qu'elle a été importée.
+     *
+     * RIC-265 : la copie remise à la Planification n'a plus d'heures (positions et altitudes
+     * gardées) : un parcours y est purement géométrique, comme après « Inverser le parcours ».
      */
     fun buildDuplicateForPlanification(): DuplicatePlanRequest? {
         val state = _uiState.value as? JournalUiState.Detail ?: return null
@@ -858,7 +861,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
         // des jonctions entre jours.
         val bivouacIndices = JournalBivouacPoints.trackPointIndices(state.daySegments.map { it.points.size }, state.bivouacStopIndices)
         return DuplicatePlanRequest(
-            track = state.track,
+            track = state.track.copy(points = state.track.points.map { it.copy(time = null) }),
             bivouacPoints = bivouacIndices.map { BivouacPoint(id = UUID.randomUUID().toString(), trackPointIndex = it) },
             suggestedName = string(R.string.journal_detail_duplicate_name_prefix, state.entry.name),
             sourceName = state.entry.name,
