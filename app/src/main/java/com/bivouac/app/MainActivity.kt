@@ -31,6 +31,7 @@ import androidx.navigation.navArgument
 import com.bivouac.app.bilan.BilanScreen
 import com.bivouac.app.bilan.JournalOpenRequest
 import com.bivouac.app.data.prefs.AppSectionPreferences
+import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.route.CreatedRouteRequest
 import com.bivouac.app.route.EditedRouteRequest
@@ -41,6 +42,7 @@ import com.bivouac.app.ui.journal.JournalScreen
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.UniverseChoiceDialog
 import com.bivouac.app.ui.route.RouteCreationScreen
+import com.bivouac.app.ui.route.creationOpeningPosition
 import com.bivouac.app.ui.settings.SettingsScreen
 import com.bivouac.app.ui.settings.StorageUsageScreen
 import com.bivouac.app.ui.startup.ElevationBackfillGate
@@ -257,7 +259,17 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 onSectionSelected = ::onSectionSelected,
                 pendingDuplicate = pendingDuplicate,
                 onPendingDuplicateConsumed = { pendingDuplicate = null },
-                onCreateRouteClick = { navController.navigate(ROUTE_CREATION_ROUTE) { launchSingleTop = true } },
+                onCreateRouteClick = { bankView ->
+                    // Lot O : la position d'ouverture est écrite AVANT de naviguer, pour que la carte de
+                    // création la lise à sa création et ne montre jamais l'ancienne vue puis ne saute.
+                    coroutineScope.launch {
+                        val prefs = MapLayerPreferences(context.applicationContext)
+                        val last = prefs.creationMapPosition.first()
+                        val opening = creationOpeningPosition(bankView?.position, bankView?.moved == true, last)
+                        if (opening != null && opening != last) prefs.setCreationMapPosition(opening)
+                        navController.navigate(ROUTE_CREATION_ROUTE) { launchSingleTop = true }
+                    }
+                },
                 onEditRouteClick = { bankedId -> navController.navigate(routeEditDestination(bankedId)) { launchSingleTop = true } },
                 onEditOpenRouteClick = { bankedId ->
                     navController.navigate(routeEditDestination(bankedId, fromSession = true)) { launchSingleTop = true }

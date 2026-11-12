@@ -110,6 +110,8 @@ import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.map.HikeMapView
 import com.bivouac.app.ui.map.statusBarCoverPx
 import com.bivouac.app.ui.map.MapControls
+import com.bivouac.app.ui.map.MapViewportReporter
+import com.bivouac.app.ui.route.BankMapView
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.SectionMenuButton
 import java.time.Instant
@@ -229,7 +231,9 @@ fun GpxImportScreen(
     // RIC-23 : « Créer un parcours » (écran vide seulement) ouvre l'écran de création ; au retour,
     // le parcours terminé arrive ici dans pendingCreatedRoute, consommé une seule fois comme
     // pendingDuplicate.
-    onCreateRouteClick: () -> Unit = {},
+    // Lot O : reçoit la vue de la carte de la banque (position, et si l'utilisateur l'a déplacée ou
+    // zoomée) quand la carte est visible ; null depuis l'écran vide, qui n'a pas de carte.
+    onCreateRouteClick: (BankMapView?) -> Unit = {},
     // RIC-23 (lot D) : « Modifier le parcours » du menu ⋮ d'une ligne de la banque, avec l'id de l'entrée.
     onEditRouteClick: (bankedId: String) -> Unit = {},
     // RIC-23 (lot D3) : « Modifier le parcours » du menu ⋮ de la trace ouverte ; appelé une fois la
@@ -282,6 +286,8 @@ fun GpxImportScreen(
     // manually afterwards (see fitToTrack). Float.MAX_VALUE sentinel = not measured yet / no sheet
     // overlap known, meaning "behave as before".
     var mapBoxTopPx by remember { mutableFloatStateOf(0f) }
+    // Lot O : la vue de la carte de la banque, lue au tap sur « Créer un parcours ».
+    val bankViewportReporter = remember { MapViewportReporter() }
     // RIC-96 : ce screen bascule entre deux tiroirs de nature différente selon l'état : le tiroir
     // "liste" (TrackSheetContent, Idle/Loading/Error, peek height fixe et petit) et le tiroir de
     // détail (ThreeStopPlanificationDetail, Loaded, nettement plus haut), sans jamais démonter
@@ -439,7 +445,7 @@ fun GpxImportScreen(
                 // RIC-23 : seule entrée vers la création d'un parcours : l'écran vide, nulle part ailleurs.
                 secondaryButtonText = stringResource(R.string.route_create_button),
                 secondaryButtonIcon = Icons.Default.AddLocationAlt,
-                onSecondaryButtonClick = onCreateRouteClick,
+                onSecondaryButtonClick = { onCreateRouteClick(null) },
             )
             // La carte est le seul endroit où ce bouton flottait jusqu'ici (voir les deux autres
             // branches ci-dessous), sans elle, il lui fallait un nouveau point d'ancrage. Reste
@@ -485,6 +491,7 @@ fun GpxImportScreen(
                         recenterSignal = recenterSignal,
                         visibleHeightPx = visibleMapHeightPx,
                         topInsetPx = mapTopInsetPx,
+                        viewportReporter = bankViewportReporter,
                         onTrackTapped = viewModel::addBivouacPoint,
                         onBivouacMoved = viewModel::moveBivouacPoint,
                         onBivouacDragPreview = viewModel::previewBivouacDrag,
@@ -525,7 +532,10 @@ fun GpxImportScreen(
                 // bouton en bas à droite ; largeur animée au repli (lot D).
                 BankFloatingButtons(
                     expanded = expanded,
-                    onCreateRouteClick = onCreateRouteClick,
+                    onCreateRouteClick = {
+                        val view = bankViewportReporter.current
+                        onCreateRouteClick(view?.let { BankMapView(it, bankViewportReporter.moved) })
+                    },
                     onOpenClick = onOpenClick,
                 )
             }

@@ -73,6 +73,7 @@ import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.photo.PhotoAdjustments
 import com.bivouac.app.data.photo.adjustedBy
 import com.bivouac.app.data.photo.adjustments
+import com.bivouac.app.data.prefs.SavedMapPosition
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
 import java.io.File
@@ -347,6 +348,9 @@ fun HikeMapView(
     // Remplace la coloration unie du tracé par une coloration par tronçon, ajoute les marqueurs de
     // pause et masque les marqueurs photo (voir renderTrack).
     analysisData: AnalysisMapData? = null,
+    // RIC-23 (lot O) : non nul, relève la vue de la carte (Planification sans parcours ouvert). Par défaut
+    // rien n'est relevé : Journal et Planification avec parcours ouvert ne changent pas.
+    viewportReporter: MapViewportReporter? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -361,6 +365,28 @@ fun HikeMapView(
             setMaxZoomLevel(MAX_ZOOM)
             controller.setZoom(defaultMapZoom())
             controller.setCenter(GeoPoint(DEFAULT_CENTER_LAT, DEFAULT_CENTER_LON))
+        }
+    }
+    if (viewportReporter != null) {
+        DisposableEffect(mapView, viewportReporter) {
+            val firstLayout = MapView.OnFirstLayoutListener { _, _, _, _, _ ->
+                viewportReporter.onFirstLayout(mapView.currentViewport())
+            }
+            mapView.addOnFirstLayoutListener(firstLayout)
+            // Relevée à chaque événement, sans debounce : le tap peut suivre le geste de quelques ms.
+            val viewListener = object : MapListener {
+                override fun onScroll(event: ScrollEvent?): Boolean {
+                    viewportReporter.onViewChanged(mapView.currentViewport())
+                    return false
+                }
+
+                override fun onZoom(event: ZoomEvent?): Boolean {
+                    viewportReporter.onViewChanged(mapView.currentViewport())
+                    return false
+                }
+            }
+            mapView.addMapListener(viewListener)
+            onDispose { mapView.removeMapListener(viewListener) }
         }
     }
     val cursorInfoWindow = remember(mapView) { CursorInfoWindow(mapView) }
@@ -2477,4 +2503,9 @@ internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightP
     } else {
         mapView.addOnFirstLayoutListener { _, _, _, _, _ -> applyFit() }
     }
+}
+
+private fun MapView.currentViewport(): SavedMapPosition {
+    val center = mapCenter
+    return SavedMapPosition(center.latitude, center.longitude, zoomLevelDouble)
 }
