@@ -318,6 +318,10 @@ fun HikeMapView(
     statsParameters: TrackStatsParameters = TrackStatsParameters.DEFAULT,
     cursorIndex: Int? = null,
     onCursorChanged: (trackPointIndex: Int) -> Unit = {},
+    // RIC-23 (lot P1) : faux en Planification, où le curseur est posé depuis le profil seulement. Son
+    // repère n'y prend alors aucun toucher de la carte (ni toucher, ni appui long, ni glissement) :
+    // le toucher du tracé pose un bivouac, l'appui long en déplace un. Vrai par défaut : Journal inchangé.
+    cursorInteractive: Boolean = true,
     // RIC-43 : marqueurs photo, un par entrée avec positionPointIndex non nul (les autres
     // n'apparaissent que dans la galerie). Un tap déplace le curseur : voir photoMarker.
     photos: List<LoggedTrackPhotoEntity> = emptyList(),
@@ -508,7 +512,7 @@ fun HikeMapView(
                 renderTrack(
                     view, track, bivouacPoints, bivouacsReadOnly, dayBoundaryIndices, shouldFit, visibleHeightPx, topInsetPx,
                     onTrackTapped, onBivouacMoved, onBivouacDragPreview,
-                    cursorIndex, onCursorChanged, cursorInfoWindow, cursorDragState, activeClusterState,
+                    cursorIndex, onCursorChanged, cursorInteractive, cursorInfoWindow, cursorDragState, activeClusterState,
                     distanceCache, photoIconCache,
                     photos, missingPhotoIds, onCursorCleared, onPhotoBubbleClick,
                     photoPlacementTarget, onPhotoPlacementDrag,
@@ -651,6 +655,7 @@ private fun renderTrack(
     onBivouacDragPreview: (String, Int) -> Unit,
     cursorIndex: Int?,
     onCursorChanged: (Int) -> Unit,
+    cursorInteractive: Boolean,
     cursorInfoWindow: CursorInfoWindow,
     cursorDragState: CursorDragState,
     activeClusterState: ActiveClusterState,
@@ -947,7 +952,8 @@ private fun renderTrack(
             cursorMarker(
                 mapView, points, geoPoints, cursorIndex, density, onCursorChangedClearingCluster,
                 cursorInfoWindow, cursorDragState, distanceCache, mapVisiblePhotos, missingPhotoIds,
-                draggable = overlayRules.cursorDraggable,
+                draggable = overlayRules.cursorDraggable && cursorInteractive,
+                inert = !cursorInteractive,
             ),
         )
         // RIC-185 : pas de réouverture pendant le mode placement (overlayRules.cursorBubbleReopens).
@@ -1668,8 +1674,9 @@ private fun cursorMarker(
     photos: List<LoggedTrackPhotoEntity>,
     missingPhotoIds: Set<Long>,
     draggable: Boolean,
+    inert: Boolean = false,
 ): Marker {
-    val marker = CursorDragMarker(mapView)
+    val marker = CursorDragMarker(mapView, inert)
     marker.position = geoPoints[cursorIndex]
     marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
     marker.icon = ContextCompat.getDrawable(mapView.context, R.drawable.ic_marker_cursor)
@@ -2190,8 +2197,11 @@ private class CursorInfoWindow(mapView: MapView) : InfoWindow(R.layout.map_curso
 // The visible pin stays the same 40 dp gabarit as a bivouac, while a modest invisible 56 dp
 // touch target makes long-press-and-drag dependable. Only touches beginning in this circle are
 // consumed; pan and pinch gestures elsewhere remain MapView's responsibility.
-private class CursorDragMarker(private val owner: MapView) : Marker(owner) {
+// RIC-23 (lot P1) : [inert] (Planification) : aucun toucher ne le concerne, il ne fait que s'afficher ;
+// les gestes qui tombent dessus vont au tracé et aux bivouacs, comme s'il n'était pas là.
+private class CursorDragMarker(private val owner: MapView, private val inert: Boolean = false) : Marker(owner) {
     override fun hitTest(event: MotionEvent, mapView: MapView): Boolean {
+        if (inert) return false
         if (super.hitTest(event, mapView)) return true
         val center = owner.projection.toPixels(position, Point())
         val radius = CURSOR_HIT_RADIUS_DP * owner.resources.displayMetrics.density

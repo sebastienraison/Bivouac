@@ -549,6 +549,9 @@ fun GpxImportScreen(
             val planificationBreaks = remember(loaded.track, bivouacPoints) {
                 DayJunctions.planificationSeriesBreaks(loaded.track.points, bivouacPoints.map { it.trackPointIndex })
             }
+            // RIC-23 (lot P1) : curseur du profil, remis à zéro quand le parcours se ferme (la branche
+            // quitte la composition) ou qu'un autre s'ouvre (clé : la trace). Jamais enregistré.
+            val profileCursor = remember(loaded.track) { PlanificationCursor() }
             HikeMapView(
                 track = loaded.track,
                 bivouacPoints = bivouacPoints,
@@ -571,6 +574,10 @@ fun GpxImportScreen(
                 onTrackTapped = viewModel::addBivouacPoint,
                 onBivouacMoved = viewModel::moveBivouacPoint,
                 onBivouacDragPreview = viewModel::previewBivouacDrag,
+                cursorIndex = profileCursor.index,
+                onCursorChanged = profileCursor::place,
+                cursorInteractive = false,
+                onCursorCleared = profileCursor::clear,
                 modifier = Modifier.fillMaxSize(),
             )
             Column(
@@ -596,6 +603,8 @@ fun GpxImportScreen(
                 // calibration for a trace that's still open while it's changed in Réglages (BIV-16
                 // recette: this was already handled for segments below, missed here).
                 stats = TrackStatsCalculator.recomputeDuration(loaded.stats, activeCalibration),
+                cursorIndex = profileCursor.index,
+                onCursorDragged = profileCursor::place,
                 bivouacPoints = bivouacPoints,
                 elevationMarkerPoints = effectiveBivouacPoints,
                 segments = segments,

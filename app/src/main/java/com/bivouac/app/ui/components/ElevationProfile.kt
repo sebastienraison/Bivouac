@@ -2,6 +2,7 @@ package com.bivouac.app.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -186,6 +187,18 @@ private fun ElevationProfileUnavailable(modifier: Modifier = Modifier) {
     }
 }
 
+// Index du point le plus proche de l'abscisse [x] du doigt (axe courant : distance ou durée).
+private fun profileIndexForX(
+    x: Float,
+    leftPadPx: Float,
+    plotWidthPx: Float,
+    axisValues: DoubleArray,
+    totalAxisValue: Double,
+): Int {
+    val value = (((x - leftPadPx) / plotWidthPx).toDouble() * totalAxisValue).coerceIn(0.0, totalAxisValue)
+    return TrackAnalysisMapMapping.nearestIndex(axisValues, value)
+}
+
 /**
  * Elevation profile of the whole track, with a dot for each bivouac point at its actual altitude,
  * and altitude/distance rulers. RIC-138 : un export GPX réel a parfois quelques points sans
@@ -193,7 +206,7 @@ private fun ElevationProfileUnavailable(modifier: Modifier = Modifier) {
  * plutôt que d'abandonner toute la série ; ce composant ne rend donc rien seulement si AUCUN point
  * de la trace n'a d'altitude.
  *
- * [cursorIndex] (Journal-only, BIV-52) draws a synced marker at that point; tapping or
+ * [cursorIndex] (Journal, BIV-52, et Planification, RIC-23 lot P1) draws a synced marker at that point; tapping or
  * horizontally dragging anywhere on the plot reports the nearest point's index via
  * [onCursorDragged]: height doesn't matter, only horizontal position.
  *
@@ -208,6 +221,9 @@ fun ElevationProfile(
     modifier: Modifier = Modifier,
     cursorIndex: Int? = null,
     onCursorDragged: (Int) -> Unit = {},
+    // RIC-23 (lot P1) : un simple toucher sur la courbe pose aussi le curseur (Planification). Faux par
+    // défaut : au Journal seul le glissement le pose, comme avant.
+    cursorOnTap: Boolean = false,
     // Journal : dernier point de chaque jour qui s'achève, sur une sortie de plusieurs fichiers.
     // Planification : les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks, RIC-223),
     // pas tous les bivouacs. Ne sert qu'au dessin : recordingGaps n'en garde que celles de plus de 50 m.
@@ -308,13 +324,8 @@ fun ElevationProfile(
                 val plotWidthPx = size.width - leftPadPx
                 var lastReportedIndex = -1
 
-                fun indexForX(x: Float): Int {
-                    val value = (((x - leftPadPx) / plotWidthPx).toDouble() * totalAxisValue).coerceIn(0.0, totalAxisValue)
-                    return TrackAnalysisMapMapping.nearestIndex(axisValues, value)
-                }
-
                 fun reportIndexAt(x: Float) {
-                    val index = indexForX(x)
+                    val index = profileIndexForX(x, leftPadPx, plotWidthPx, axisValues, totalAxisValue)
                     if (index != lastReportedIndex) {
                         lastReportedIndex = index
                         onCursorDragged(index)
@@ -325,7 +336,20 @@ fun ElevationProfile(
                     onDragStart = { offset -> reportIndexAt(offset.x) },
                     onDrag = { change, _ -> reportIndexAt(change.position.x) },
                 )
-            },
+            }
+            .then(
+                if (cursorOnTap) {
+                    Modifier.pointerInput(axisValues, totalAxisValue) {
+                        val leftPadPx = LEFT_LABEL_WIDTH.toPx()
+                        val plotWidthPx = size.width - leftPadPx
+                        detectTapGestures { offset ->
+                            onCursorDragged(profileIndexForX(offset.x, leftPadPx, plotWidthPx, axisValues, totalAxisValue))
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         val leftPad = LEFT_LABEL_WIDTH.toPx()
         val plotWidth = size.width - leftPad

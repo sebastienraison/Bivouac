@@ -128,6 +128,10 @@ internal fun ThreeStopPlanificationDetail(
     onWeatherClick: (TrackPoint) -> Unit,
     nonFreeFeaturesDisabled: Boolean = false,
     onSheetTopMeasured: (Int) -> Unit,
+    // RIC-23 (lot P1) : curseur du profil, partagé avec la carte (voir PlanificationCursor). Rien
+    // n'est enregistré : c'est un repère de lecture.
+    cursorIndex: Int? = null,
+    onCursorDragged: (Int) -> Unit = {},
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -262,6 +266,9 @@ internal fun ThreeStopPlanificationDetail(
                     dayBoundaryIndices = remember(planificationBreaks) { planificationBreaks.sorted() },
                     // RIC-114 : mêmes coupures que le total et les segments affichés au-dessus.
                     seriesBreaks = planificationBreaks,
+                    cursorIndex = cursorIndex,
+                    onCursorDragged = onCursorDragged,
+                    cursorOnTap = true,
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
                         .padding(top = 10.dp, bottom = 2.dp),
