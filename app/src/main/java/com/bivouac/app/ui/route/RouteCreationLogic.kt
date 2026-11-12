@@ -3,6 +3,7 @@ package com.bivouac.app.ui.route
 import androidx.annotation.StringRes
 import androidx.compose.runtime.saveable.listSaver
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
@@ -180,3 +181,16 @@ internal fun contextLine(mode: RouteEditMode, choice: RevecLevelChoice?, isLoop:
 
 /** Lot J : l'autre niveau à proposer à la bascule de la barre du bas, null s'il n'y en a pas (un seul niveau). */
 internal fun otherRevecLevel(levels: List<RevecLevel>, shown: RevecLevel): RevecLevel? = levels.firstOrNull { it != shown }
+
+/**
+ * RIC-23 (lot P2) : la liste de points que le profil d'altitude dessine, à la règle de
+ * [nextShownStats] pour que son axe finisse sur la distance affichée dans les statistiques : ce sont
+ * les mêmes points. Brouillon complet : ses points assemblés (tronçons calculés bout à bout, jonction
+ * fusionnée ; un tronçon droit garde ses altitudes du modèle, ou aucune). Sans tronçon : null (rien à
+ * montrer avant le deuxième point). Sinon, pendant un calcul ou après un échec : la dernière liste
+ * affichée ([previous]).
+ */
+internal fun nextShownProfilePoints(previous: List<TrackPoint>?, draft: RouteDraft): List<TrackPoint>? {
+    draft.assembledPoints()?.let { return it }
+    return if (draft.legs.isEmpty()) null else previous
+}

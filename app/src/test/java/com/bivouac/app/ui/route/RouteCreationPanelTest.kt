@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.RevecLevelChoice
 import com.bivouac.app.route.revec.RevecLevel
 import org.junit.Assert.assertEquals
@@ -40,11 +42,13 @@ class RouteCreationPanelTest {
         onQuit: () -> Unit = {},
         onSelect: (RevecLevel) -> Unit = {},
         onCancelMode: () -> Unit = {},
+        panelStats: TrackStats = stats,
+        profilePoints: List<TrackPoint>? = null,
     ) = rule.setContent {
         MaterialTheme {
             RouteCreationPanel(
                 title = R.string.route_create_title,
-                stats = stats,
+                stats = panelStats,
                 missingElevationLegs = 0,
                 pointCount = 6,
                 isLoop = isLoop,
@@ -57,6 +61,7 @@ class RouteCreationPanelTest {
                 onCancelMode = onCancelMode,
                 onSelectLevel = onSelect,
                 onTopMeasured = {},
+                profilePoints = profilePoints,
             )
         }
     }
@@ -112,6 +117,65 @@ class RouteCreationPanelTest {
         setPanel(ContextLine.Mode(RouteEditMode.Move(1)), onCancelMode = { cancelled++ })
         rule.onNodeWithText("Annuler").assertIsDisplayed().performClick()
         assertEquals(1, cancelled)
+    }
+
+    // --- Lot P2 : le tiroir à crans ---
+
+    // Un profil dont la série n'a aucune altitude : le message du composant sert de témoin de présence.
+    private val noElevationStats = stats.copy(elevationAvailable = false)
+    private val twoPoints = listOf(TrackPoint(45.0, 6.0, null, null), TrackPoint(45.01, 6.0, null, null))
+    private val profileMessage get() = appContext.getString(R.string.elevation_profile_unavailable)
+
+    @Test
+    fun theDrawerOpensOnTheSynthesisStopWithTheTodayContentAndTheStopRow() {
+        setPanel(ContextLine.Hint, panelStats = noElevationStats, profilePoints = twoPoints)
+        rule.onNodeWithText("Nouveau parcours").assertIsDisplayed()
+        rule.onNodeWithText("6 points").assertIsDisplayed()
+        rule.onNodeWithText("Appui court", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Synthèse").assertIsDisplayed()
+        rule.onNodeWithText("Profil").assertIsDisplayed()
+        rule.onNodeWithText("Détails").assertIsDisplayed()
+        rule.onNodeWithText(profileMessage).assertIsNotDisplayed()
+    }
+
+    @Test
+    fun theProfileStopShowsTheProfileBelowTheStopRowAndSynthesisHidesItAgain() {
+        setPanel(ContextLine.Hint, panelStats = noElevationStats, profilePoints = twoPoints)
+        rule.onNodeWithText("Profil").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(profileMessage).assertIsDisplayed()
+        rule.onNodeWithText("6 points").assertIsDisplayed()
+        rule.onNodeWithText("Synthèse").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(profileMessage).assertIsNotDisplayed()
+    }
+
+    @Test
+    fun theDetailsStopIsGreyedAndInert() {
+        setPanel(ContextLine.Hint, panelStats = noElevationStats, profilePoints = twoPoints)
+        rule.onNodeWithText("Détails").assertIsNotEnabled().performClick()
+        rule.waitForIdle()
+        // Rien n'a bougé : le cran d'ouverture, profil toujours hors de vue.
+        rule.onNodeWithText(profileMessage).assertIsNotDisplayed()
+        rule.onNodeWithText("Appui court", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun withoutProfilePointsTheProfileStopIsAnEmptyBlockAndTheContentStays() {
+        setPanel(ContextLine.Hint, profilePoints = null)
+        rule.onNodeWithText("Profil").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(profileMessage).assertDoesNotExist()
+        rule.onNodeWithText("6 points").assertIsDisplayed()
+        rule.onNodeWithText("Appui court", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theModesKeepTheirContentAtTheSynthesisStop() {
+        setPanel(ContextLine.Choice(choice), profilePoints = twoPoints)
+        rule.onNodeWithText("Suivre au mieux :").assertIsDisplayed()
+        rule.onNodeWithText("Sentiers").assertIsDisplayed()
+        rule.onNodeWithText("Synthèse").assertIsDisplayed()
     }
 
     @Test

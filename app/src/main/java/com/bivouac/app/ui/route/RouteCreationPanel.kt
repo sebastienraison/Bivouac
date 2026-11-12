@@ -2,14 +2,19 @@ package com.bivouac.app.ui.route
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -30,30 +35,53 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.RevecLevelChoice
 import com.bivouac.app.route.revec.RevecLevel
+import com.bivouac.app.ui.components.DrawerStop
+import com.bivouac.app.ui.components.ElevationProfile
 import com.bivouac.app.ui.components.GainIconColor
 import com.bivouac.app.ui.components.StatsRows
+import com.bivouac.app.ui.components.ThreeStopDrawerHandle
+import com.bivouac.app.ui.components.ThreeStopDrawerStopRow
+import com.bivouac.app.ui.components.rememberThreeStopDrawerState
+import com.bivouac.app.ui.gpximport.PROFILE_BLOCK_HEIGHT_DP
+import com.bivouac.app.ui.gpximport.computePlanificationDrawerHeights
+import kotlin.math.roundToInt
 
 /**
  * Lot L : le panneau du bas de l'écran de création, à la forme du tiroir de la Planification (couleur,
- * coins hauts de 28 dp, ombre vers le haut) mais sans poignée : il ne se tire pas. Il remplace la carte
- * de titre, le cartouche inversé et le bouton « Parcours terminé ».
+ * coins hauts de 28 dp, ombre vers le haut). Il remplace la carte de titre, le cartouche inversé et
+ * le bouton « Parcours terminé ».
  *
- * Ligne de titre (titre, disquette, annuler, croix), sous-titre (nombre de points), données du parcours
- * ([StatsRows], puis la mention « D+ partiel »), séparateur et une seule ligne de contexte ([contextLine]).
- * [stats] nul : ni sous-titre ni données. [onTopMeasured] reçoit l'ordonnée du haut du panneau dans la
- * fenêtre : le cadrage de la carte s'en sert.
+ * RIC-23 (lot P2) : c'est le tiroir à crans partagé (poignée, rangée Synthèse / Profil / Détails,
+ * [rememberThreeStopDrawerState]), avec les hauteurs de la Planification
+ * ([computePlanificationDrawerHeights], sans table de segments). Il s'ouvre sur Synthèse à chaque
+ * ouverture de l'écran (aucun cran mémorisé). « Détails » est grisé et inerte : rien à y montrer.
+ *
+ * Cran Synthèse : poignée, ligne de titre (titre, disquette, annuler, croix), sous-titre (nombre de
+ * points), données du parcours ([StatsRows], puis la mention « D+ partiel »), séparateur et une seule
+ * ligne de contexte ([contextLine]), puis la rangée des crans. Cran Profil : la même chose, plus le
+ * profil d'altitude de [profilePoints] dessous (un bloc vide de la même hauteur tant qu'il est nul :
+ * avant le deuxième point, ou tant qu'aucun tronçon n'a été calculé).
+ * [stats] nul : ni sous-titre ni données. [onTopMeasured] reçoit l'ordonnée du haut du tiroir dans la
+ * fenêtre, à son cran du moment : le cadrage de la carte s'en sert.
  */
 @Composable
 internal fun RouteCreationPanel(
@@ -72,92 +100,185 @@ internal fun RouteCreationPanel(
     onSelectLevel: (RevecLevel) -> Unit,
     onTopMeasured: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    profilePoints: List<TrackPoint>? = null,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth().onGloballyPositioned { onTopMeasured(it.positionInRoot().y.toInt()) },
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 10.dp,
-    ) {
-        Column(modifier = Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                )
-                IconButton(onClick = { if (save.active) onSave() }, enabled = save.active) {
-                    Icon(
-                        Icons.Default.Save,
-                        contentDescription = stringResource(
-                            if (save.highlighted) R.string.journal_detail_save_dirty_description else R.string.common_save_button,
-                        ),
-                        // Orange comme la Planification : un état, pas une erreur.
-                        tint = if (save.highlighted) GainIconColor else MaterialTheme.colorScheme.onSurfaceVariant,
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val fullHeightPx = with(density) { maxHeight.toPx() }
+        var measuredSummaryHeightPx by remember { mutableIntStateOf(0) }
+        val navigationBarHeightPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+        // Les hauteurs de la Planification, sans table de segments : le cran Détails a la hauteur du
+        // cran Profil (il est de toute façon inerte). Aucun séparateur sous la courbe ici.
+        val heights = computePlanificationDrawerHeights(
+            fullHeightPx = fullHeightPx,
+            measuredSummaryHeightPx = measuredSummaryHeightPx,
+            measuredSegmentsAdditionPx = 0,
+            navigationBarHeightPx = navigationBarHeightPx,
+            statusBarHeightPx = 0f,
+            fallbackSummaryHeightPx = with(density) { 150.dp.toPx() },
+            summaryBottomMarginPx = with(density) { 8.dp.toPx() },
+            profileBlockHeightPx = with(density) { PROFILE_BLOCK_HEIGHT_DP.toPx() },
+            dividerHeightPx = 0f,
+        )
+        val anchors = remember(fullHeightPx, heights.summaryHeightPx, heights.profileHeightPx, heights.detailHeightPx) {
+            mapOf(
+                DrawerStop.DETAIL to fullHeightPx - heights.detailHeightPx,
+                DrawerStop.PROFILE to fullHeightPx - heights.profileHeightPx,
+                DrawerStop.SUMMARY to fullHeightPx - heights.summaryHeightPx,
+            )
+        }
+        val drawer = rememberThreeStopDrawerState(
+            anchors = anchors,
+            trackKey = Unit,
+            detailEnabled = false,
+            initialStop = DrawerStop.SUMMARY,
+        )
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(with(density) { heights.detailHeightPx.toDp() })
+                .offset { IntOffset(0, drawer.offset.value.roundToInt()) }
+                // Rien avant la mesure du cran Synthèse : le cadrage de la carte attend un haut fiable.
+                .onGloballyPositioned { if (measuredSummaryHeightPx > 0) onTopMeasured(it.positionInRoot().y.toInt()) },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 10.dp,
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = drawer.dragModifier
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = with(density) { navigationBarHeightPx.toDp() } + 8.dp,
+                        )
+                        .onGloballyPositioned { measuredSummaryHeightPx = it.size.height },
+                ) {
+                    ThreeStopDrawerHandle(drawer, Modifier.align(Alignment.CenterHorizontally))
+                    PanelSummary(
+                        title, stats, missingElevationLegs, pointCount, isLoop, save, undoEnabled, context,
+                        onSave, onUndo, onQuit, onCancelMode, onSelectLevel,
                     )
+                    ThreeStopDrawerStopRow(drawer)
                 }
-                IconButton(onClick = onUndo, enabled = undoEnabled) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.route_create_undo_description))
+                val profileModifier = Modifier.padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 2.dp)
+                if (profilePoints != null && profilePoints.size >= 2) {
+                    ElevationProfile(
+                        points = profilePoints,
+                        bivouacPoints = emptyList(),
+                        modifier = profileModifier,
+                        // L'axe finit sur la distance des statistiques : mêmes points, aucune coupure.
+                        elevationAvailable = stats?.elevationAvailable ?: true,
+                    )
+                } else {
+                    // Rien à montrer : un bloc vide de la hauteur du profil (courbe 72 dp + axe 14 dp +
+                    // marges), pour que le cran ne change pas de hauteur à l'arrivée du premier tronçon.
+                    Spacer(modifier = profileModifier.height(86.dp))
                 }
-                IconButton(onClick = onQuit) {
-                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.route_create_quit_description))
-                }
+                // Espace de la hauteur de la barre de navigation sous la courbe (comme la Planification) :
+                // les libellés de l'axe restent au-dessus d'une barre opaque à trois boutons.
+                Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
-            if (stats != null) {
+        }
+    }
+}
+
+/** Le contenu du cran Synthèse, hors poignée et rangée des crans. */
+@Composable
+private fun PanelSummary(
+    @StringRes title: Int,
+    stats: TrackStats?,
+    missingElevationLegs: Int,
+    pointCount: Int,
+    isLoop: Boolean,
+    save: SaveIconState,
+    undoEnabled: Boolean,
+    context: ContextLine,
+    onSave: () -> Unit,
+    onUndo: () -> Unit,
+    onQuit: () -> Unit,
+    onCancelMode: () -> Unit,
+    onSelectLevel: (RevecLevel) -> Unit,
+) {
+    Column {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(title),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+            )
+            IconButton(onClick = { if (save.active) onSave() }, enabled = save.active) {
+                Icon(
+                    Icons.Default.Save,
+                    contentDescription = stringResource(
+                        if (save.highlighted) R.string.journal_detail_save_dirty_description else R.string.common_save_button,
+                    ),
+                    // Orange comme la Planification : un état, pas une erreur.
+                    tint = if (save.highlighted) GainIconColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onUndo, enabled = undoEnabled) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.route_create_undo_description))
+            }
+            IconButton(onClick = onQuit) {
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.route_create_quit_description))
+            }
+        }
+        if (stats != null) {
+            Text(
+                text = if (isLoop) {
+                    stringResource(R.string.route_create_stats_loop, pointCount)
+                } else {
+                    pluralStringResource(R.plurals.route_create_stats, pointCount, pointCount)
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            StatsRows(stats)
+            if (missingElevationLegs > 0) {
                 Text(
-                    text = if (isLoop) {
-                        stringResource(R.string.route_create_stats_loop, pointCount)
-                    } else {
-                        pluralStringResource(R.plurals.route_create_stats, pointCount, pointCount)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
+                    pluralStringResource(R.plurals.route_create_elevation_partial, missingElevationLegs, missingElevationLegs),
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(4.dp))
-                StatsRows(stats)
-                if (missingElevationLegs > 0) {
+            }
+        }
+        if (context != ContextLine.None) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+            when (context) {
+                is ContextLine.Mode -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    modeIcon(context.mode)?.let { Icon(it, contentDescription = null, modifier = Modifier.size(20.dp)) }
                     Text(
-                        pluralStringResource(R.plurals.route_create_elevation_partial, missingElevationLegs, missingElevationLegs),
-                        style = MaterialTheme.typography.labelSmall,
+                        stringResource(
+                            if (context.mode is RouteEditMode.Insert) R.string.route_insert_mode_text else R.string.route_move_mode_text,
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onCancelMode) { Text(stringResource(R.string.common_cancel_button)) }
+                }
+                is ContextLine.Choice -> Column {
+                    Text(
+                        stringResource(R.string.revec_level_prompt),
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(6.dp))
+                    RevecLevelSelector(context.choice, onSelectLevel)
                 }
-            }
-            if (context != ContextLine.None) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                when (context) {
-                    is ContextLine.Mode -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        modeIcon(context.mode)?.let { Icon(it, contentDescription = null, modifier = Modifier.size(20.dp)) }
-                        Text(
-                            stringResource(
-                                if (context.mode is RouteEditMode.Insert) R.string.route_insert_mode_text else R.string.route_move_mode_text,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = onCancelMode) { Text(stringResource(R.string.common_cancel_button)) }
-                    }
-                    is ContextLine.Choice -> Column {
-                        Text(
-                            stringResource(R.string.revec_level_prompt),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        RevecLevelSelector(context.choice, onSelectLevel)
-                    }
-                    ContextLine.Hint -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Text(stringResource(R.string.route_create_hint), style = MaterialTheme.typography.bodyMedium)
-                    }
-                    ContextLine.None -> Unit
+                ContextLine.Hint -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(stringResource(R.string.route_create_hint), style = MaterialTheme.typography.bodyMedium)
                 }
+                ContextLine.None -> Unit
             }
         }
     }

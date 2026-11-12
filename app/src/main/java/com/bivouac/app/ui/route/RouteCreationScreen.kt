@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.route.BRouterEngine
@@ -79,6 +80,9 @@ import com.bivouac.app.ui.map.MapLayer
  * consommée une fois). Il se comporte comme la modification (titre, « Enregistrer », abandon), avec
  * la trace d'origine en gris ; « Enregistrer » passe par le dialogue
  * de nommage, prérempli, puis [onRouteDone] crée une NOUVELLE entrée de la banque, bivouacs replacés.
+ *
+ * Lot P2 : ce panneau est le tiroir à crans partagé (Synthèse à l'ouverture, Profil avec le profil d'altitude
+ * du parcours).
  *
  * Lot L : un seul panneau en bas ([RouteCreationPanel]) remplace la carte de titre, le cartouche inversé et le
  * bouton « Parcours terminé » ; la disquette enregistre, la croix ouvre le dialogue de fermeture de la
@@ -138,6 +142,11 @@ fun RouteCreationScreen(
     val shownMissingHolder = remember { intArrayOf(0) }
     shownMissingHolder[0] = nextShownMissingElevationLegs(shownMissingHolder[0], state.totalStats, state.missingElevationLegs, draft)
     val shownMissingElevationLegs = shownMissingHolder[0]
+    // Lot P2 : le profil. Les points du profil suivent la règle des chiffres ci-dessus
+    // (mêmes points, donc l'axe finit sur la distance affichée).
+    val shownProfileHolder = remember { arrayOfNulls<List<TrackPoint>>(1) }
+    shownProfileHolder[0] = nextShownProfilePoints(shownProfileHolder[0], draft)
+    val shownProfilePoints = shownProfileHolder[0]
 
     // Mode modification : l'entrée n'a plus de points d'appui valides. Aucun texte n'est prévu pour
     // ce cas : l'écran se ferme, rien n'est modifié.
@@ -388,7 +397,7 @@ fun RouteCreationScreen(
             onCancelMode = { mode = RouteEditMode.None },
             onSelectLevel = { viewModel.selectRevecLevel(it) },
             onTopMeasured = { panelTopPx = it },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            profilePoints = shownProfilePoints,
         )
     }
 

@@ -84,7 +84,7 @@ import kotlin.math.roundToInt
 // composable wraps it in below (98dp), plus a small margin against label-descender/antialiasing
 // overhang right at the block's own bottom edge: see the comment on profileHeightPx below for
 // why this is a constant rather than an onGloballyPositioned measurement.
-private val PROFILE_BLOCK_HEIGHT_DP = 106.dp
+internal val PROFILE_BLOCK_HEIGHT_DP = 106.dp
 
 /**
  * Planification's take on the three-stop drawer (BIV-54): all the drag/anchor/nested-scroll

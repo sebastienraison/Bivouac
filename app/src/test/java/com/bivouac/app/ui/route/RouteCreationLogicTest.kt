@@ -1,6 +1,11 @@
 package com.bivouac.app.ui.route
 
 import com.bivouac.app.R
+import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.LegState
+import com.bivouac.app.route.RouteLeg
+import com.bivouac.app.route.RoutePoint
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.route.ControllerHarness
 import com.bivouac.app.route.EngineAvailability
@@ -8,6 +13,7 @@ import com.bivouac.app.route.Pts
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RoutingResult
 import com.bivouac.app.route.StraightLegElevation
+import com.bivouac.app.route.straightLegElevation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -105,5 +111,50 @@ class RouteCreationLogicTest {
         assertFalse(deleteDetailApplies(h.draft, 0))
         assertTrue(deleteDetailApplies(h.draft, 1))
         assertFalse(deleteDetailApplies(h.draft, h.draft.points.lastIndex))
+    }
+
+    // --- Lot P2 : les points du profil ---
+
+    private fun tp(lat: Double, ele: Double?) = TrackPoint(lat, 6.0, ele, null)
+
+    /** Trois tronçons : par les sentiers (altitudes), droit avec altitudes du modèle, droit sans altitude. */
+    private fun mixedDraft(): RouteDraft {
+        val trails = listOf(tp(45.00, 1000.0), tp(45.01, 1100.0))
+        val straightWithElevation = listOf(tp(45.01, null), tp(45.015, 1150.0), tp(45.02, null))
+        val straightWithout = listOf(tp(45.02, null), tp(45.025, null), tp(45.03, null))
+        val legs = listOf(
+            RouteLeg(1, LegMode.TRAILS, LegState.Computed(trails)),
+            RouteLeg(2, LegMode.STRAIGHT, LegState.Computed(straightWithElevation)),
+            RouteLeg(3, LegMode.STRAIGHT, LegState.Computed(straightWithout)),
+        )
+        return RouteDraft(listOf(RoutePoint(45.00, 6.0), RoutePoint(45.01, 6.0), RoutePoint(45.02, 6.0), RoutePoint(45.03, 6.0)), legs)
+    }
+
+    @Test
+    fun theProfilePointsAreTheLegsEndToEndWithEachJunctionMergedOnce() {
+        val draft = mixedDraft()
+        assertEquals(StraightLegElevation.MODEL, draft.straightLegElevation(1))
+        assertEquals(StraightLegElevation.MISSING, draft.straightLegElevation(2))
+        val shown = nextShownProfilePoints(null, draft)!!
+        assertEquals(listOf(45.00, 45.01, 45.015, 45.02, 45.025, 45.03), shown.map { it.latitude })
+        // Les altitudes sont celles des tronçons : rien n'est inventé ici, le trou reste un trou.
+        assertEquals(listOf(1000.0, 1100.0, 1150.0, null, null, null), shown.map { it.elevationMeters })
+        // Ce sont exactement les points dont les statistiques sont tirées.
+        assertEquals(draft.assembledPoints(), shown)
+    }
+
+    @Test
+    fun theProfileHasNothingToShowBeforeTheSecondPoint() {
+        assertNull(nextShownProfilePoints(null, RouteDraft.EMPTY))
+        assertNull(nextShownProfilePoints(listOf(tp(45.0, 1.0)), RouteDraft.EMPTY))
+        assertNull(nextShownProfilePoints(null, draftOf(Pts.A)))
+    }
+
+    @Test
+    fun duringAComputationTheLastProfileStays() {
+        val previous = listOf(tp(45.0, 1000.0), tp(45.1, 1100.0))
+        val computing = RouteDraft(listOf(Pts.A, Pts.B), listOf(RouteLeg(1, LegMode.TRAILS, LegState.Computing)))
+        assertSame(previous, nextShownProfilePoints(previous, computing))
+        assertNull("rien à garder avant le premier tronçon calculé", nextShownProfilePoints(null, computing))
     }
 }

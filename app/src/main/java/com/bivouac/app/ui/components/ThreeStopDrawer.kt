@@ -78,6 +78,8 @@ internal fun settleDrawerStop(
 internal class ThreeStopDrawerState(
     private val scope: CoroutineScope,
     initialAnchors: Map<DrawerStop, Float>,
+    // RIC-23 (lot P2) : l'écran de création s'ouvre sur Synthèse ; Journal et Planification, sur Profil.
+    initialStop: DrawerStop = DrawerStop.PROFILE,
 ) {
     /** Positions (offset Y du haut de la feuille) de chaque cran ; réécrites à chaque recalcul. */
     var anchors: Map<DrawerStop, Float> = initialAnchors
@@ -91,10 +93,10 @@ internal class ThreeStopDrawerState(
      */
     var detailEnabled: Boolean by mutableStateOf(true)
 
-    var stop: DrawerStop by mutableStateOf(DrawerStop.PROFILE)
+    var stop: DrawerStop by mutableStateOf(initialStop)
         private set
 
-    val offset = Animatable(initialAnchors.getValue(DrawerStop.PROFILE))
+    val offset = Animatable(initialAnchors.getValue(initialStop))
 
     /**
      * Scroll du contenu du cran Détails : possédé ici pour que [nestedScrollConnection] sache
@@ -182,9 +184,10 @@ internal fun rememberThreeStopDrawerState(
     anchors: Map<DrawerStop, Float>,
     trackKey: Any?,
     detailEnabled: Boolean = true,
+    initialStop: DrawerStop = DrawerStop.PROFILE,
 ): ThreeStopDrawerState {
     val scope = rememberCoroutineScope()
-    val state = remember(trackKey) { ThreeStopDrawerState(scope, anchors) }
+    val state = remember(trackKey) { ThreeStopDrawerState(scope, anchors, initialStop) }
     state.anchors = anchors
     state.detailEnabled = detailEnabled
     // Cran Détails désactivé pendant qu'on y est (dernier bivouac supprimé depuis la table) :
