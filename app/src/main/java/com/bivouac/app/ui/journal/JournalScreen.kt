@@ -2761,6 +2761,8 @@ internal fun ThreeStopJournalDetail(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             cursorIndex = cursorIndex,
                             onCursorDragged = onCursorDragged,
+                            // RIC-23 (lot Q) : un toucher sur la courbe pose le curseur, comme en Planification.
+                            cursorOnTap = true,
                             elevationAvailable = trackElevationAvailable,
                         )
                     }
@@ -2838,6 +2840,7 @@ internal fun ThreeStopJournalDetail(
                                 seriesBreaks = seriesBreaks,
                                 cursorIndex = cursorIndex,
                                 onCursorDragged = onCursorDragged,
+                                cursorOnTap = true,
                                 axis = analysisAxis,
                                 colorRanges = analysisProfileData?.first.orEmpty(),
                                 pauses = analysisProfileData?.second.orEmpty(),
