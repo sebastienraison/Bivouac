@@ -618,6 +618,7 @@ fun GpxImportScreen(
                 onSaveClick = viewModel::requestSave,
                 onRenameClick = viewModel::requestRename,
                 onDuplicateClick = viewModel::requestDuplicate,
+                onReverseClick = viewModel::reverseOpenTrack,
                 onDeleteClick = viewModel::requestDelete,
                 onRemovePoint = viewModel::removeBivouacPoint,
                 onExportSegment = { index, segment ->

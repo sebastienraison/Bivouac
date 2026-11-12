@@ -15,6 +15,7 @@ class OpenTraceMenuActionsTest {
     private val ordinary = listOf(
         OpenTraceMenuAction.RENAME,
         OpenTraceMenuAction.DUPLICATE,
+        OpenTraceMenuAction.REVERSE,
         OpenTraceMenuAction.EXPORT,
         OpenTraceMenuAction.DELETE,
     )
@@ -24,6 +25,7 @@ class OpenTraceMenuActionsTest {
         OpenTraceMenuAction.RENAME,
         OpenTraceMenuAction.MAKE_EDITABLE,
         OpenTraceMenuAction.DUPLICATE,
+        OpenTraceMenuAction.REVERSE,
         OpenTraceMenuAction.EXPORT,
         OpenTraceMenuAction.DELETE,
     )
@@ -43,6 +45,7 @@ class OpenTraceMenuActionsTest {
                 OpenTraceMenuAction.RENAME,
                 OpenTraceMenuAction.EDIT_ROUTE,
                 OpenTraceMenuAction.DUPLICATE,
+                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -72,8 +75,9 @@ class OpenTraceMenuActionsTest {
 
     @Test
     fun makeEditableIsAbsentBelowTwoPoints() {
-        assertEquals(ordinary, actions(isBanked = false, hasRouteAnchors = false, pointCount = 1))
-        assertEquals(ordinary, actions(isBanked = true, hasRouteAnchors = false, pointCount = 0))
+        val withoutReverse = ordinary - OpenTraceMenuAction.REVERSE
+        assertEquals(withoutReverse, actions(isBanked = false, hasRouteAnchors = false, pointCount = 1))
+        assertEquals(withoutReverse, actions(isBanked = true, hasRouteAnchors = false, pointCount = 0))
     }
 
     @Test
@@ -96,6 +100,7 @@ class OpenTraceMenuActionsTest {
                 OpenTraceMenuAction.MAKE_EDITABLE,
                 OpenTraceMenuAction.ESTIMATE_ELEVATION,
                 OpenTraceMenuAction.DUPLICATE,
+                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -111,6 +116,7 @@ class OpenTraceMenuActionsTest {
                 OpenTraceMenuAction.EDIT_ROUTE,
                 OpenTraceMenuAction.ESTIMATE_ELEVATION,
                 OpenTraceMenuAction.DUPLICATE,
+                OpenTraceMenuAction.REVERSE,
                 OpenTraceMenuAction.EXPORT,
                 OpenTraceMenuAction.DELETE,
             ),
@@ -128,5 +134,23 @@ class OpenTraceMenuActionsTest {
         val a = actions(isBanked = false, hasRouteAnchors = false, elevationAvailable = false, nonFreeFeaturesDisabled = true)
         assertEquals(withMakeEditable, a)
         assertTrue("la revectorisation ne dépend pas du réglage non libre", OpenTraceMenuAction.MAKE_EDITABLE in a)
+    }
+
+    // --- Lot Q : « Inverser le parcours » ---
+
+    @Test
+    fun reverseComesJustAfterDuplicateForAnyTraceOfTwoPointsOrMore() {
+        for (banked in listOf(true, false)) {
+            for (anchors in listOf(true, false)) {
+                val a = actions(isBanked = banked, hasRouteAnchors = anchors, elevationAvailable = false)
+                assertEquals(a.indexOf(OpenTraceMenuAction.DUPLICATE) + 1, a.indexOf(OpenTraceMenuAction.REVERSE))
+                assertEquals(OpenTraceMenuAction.EXPORT, a[a.indexOf(OpenTraceMenuAction.REVERSE) + 1])
+            }
+        }
+    }
+
+    @Test
+    fun reverseIsAbsentBelowTwoPoints() {
+        assertFalse(OpenTraceMenuAction.REVERSE in actions(isBanked = true, hasRouteAnchors = true, pointCount = 1))
     }
 }

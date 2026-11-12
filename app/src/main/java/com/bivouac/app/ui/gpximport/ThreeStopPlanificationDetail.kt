@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.DropdownMenu
@@ -118,6 +119,7 @@ internal fun ThreeStopPlanificationDetail(
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
     onDuplicateClick: () -> Unit,
+    onReverseClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onRemovePoint: (String) -> Unit,
     onExportSegment: (index: Int, segment: Segment) -> Unit,
@@ -230,6 +232,7 @@ internal fun ThreeStopPlanificationDetail(
                             onMakeEditableClick = onMakeEditableClick,
                             onEstimateElevationClick = onEstimateElevationClick,
                             onDuplicateClick = onDuplicateClick,
+                            onReverseClick = onReverseClick,
                             onDeleteClick = onDeleteClick,
                             onExportClick = onExportTrack,
                             onCloseClick = onCloseClick,
@@ -314,7 +317,7 @@ internal fun ThreeStopPlanificationDetail(
 }
 
 /** RIC-23 (lot D3) : les entrées du menu ⋮ de la trace ouverte, dans l'ordre d'affichage. */
-internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, ESTIMATE_ELEVATION, DUPLICATE, EXPORT, DELETE }
+internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, ESTIMATE_ELEVATION, DUPLICATE, REVERSE, EXPORT, DELETE }
 
 /**
  * « Modifier le parcours » entre Renommer et Dupliquer, seulement si la trace ouverte est une entrée
@@ -329,6 +332,8 @@ internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, EST
  * Lot G2 : « Rendre la trace modifiable » à la place de « Modifier le parcours » (les deux sont
  * exclusifs), pour une trace SANS points d'appui et d'au moins deux points ([pointCount]), banquée
  * ou non, que BRouter soit installé ou non (c'est la sonde qui le dira).
+ *
+ * Lot Q : « Inverser le parcours » juste après « Dupliquer », pour toute trace d'au moins deux points.
  */
 internal fun openTraceMenuActions(
     isBanked: Boolean,
@@ -342,6 +347,8 @@ internal fun openTraceMenuActions(
     if (!hasRouteAnchors && pointCount >= 2) add(OpenTraceMenuAction.MAKE_EDITABLE)
     if (!elevationAvailable && !nonFreeFeaturesDisabled) add(OpenTraceMenuAction.ESTIMATE_ELEVATION)
     add(OpenTraceMenuAction.DUPLICATE)
+    // Lot Q : juste après Dupliquer, pour toute trace d'au moins deux points, créée ici ou importée.
+    if (pointCount >= 2) add(OpenTraceMenuAction.REVERSE)
     add(OpenTraceMenuAction.EXPORT)
     add(OpenTraceMenuAction.DELETE)
 }
@@ -351,7 +358,7 @@ internal fun openTraceMenuActions(
 // never holds save or close, both stay standalone; reused identically on each home screen list row
 // (minus save, nothing to save from there) to keep the convention consistent across the app.
 @Composable
-private fun TrackActionsRow(
+internal fun TrackActionsRow(
     dirty: Boolean,
     isBanked: Boolean,
     hasRouteAnchors: Boolean,
@@ -364,6 +371,7 @@ private fun TrackActionsRow(
     onMakeEditableClick: () -> Unit,
     onEstimateElevationClick: () -> Unit,
     onDuplicateClick: () -> Unit,
+    onReverseClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onExportClick: () -> Unit,
     onCloseClick: () -> Unit,
@@ -414,6 +422,11 @@ private fun TrackActionsRow(
                             text = { Text(stringResource(R.string.planification_menu_duplicate)) },
                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                             onClick = { menuExpanded = false; onDuplicateClick() },
+                        )
+                        OpenTraceMenuAction.REVERSE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_reverse)) },
+                            leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                            onClick = { menuExpanded = false; onReverseClick() },
                         )
                         OpenTraceMenuAction.EXPORT -> DropdownMenuItem(
                             text = { Text(stringResource(R.string.planification_menu_export)) },

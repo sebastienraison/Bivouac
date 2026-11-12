@@ -25,6 +25,8 @@ import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.Segment
 import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.data.model.reversedBivouacPoints
+import com.bivouac.app.data.model.reversedTrack
 import com.bivouac.app.data.operations.ExclusiveOperation
 import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
@@ -1054,6 +1056,32 @@ class GpxImportViewModel internal constructor(
             .map { if (it.id == id) it.copy(trackPointIndex = newTrackPointIndex) else it }
             .sortedBy { it.trackPointIndex }
         refreshTotalStatsIfBreaksChanged(previous)
+        _dirty.value = true
+        persistCurrentState()
+    }
+
+    /**
+     * RIC-23 (lot Q) : « Inverser le parcours », entrée du menu ⋮ de la trace ouverte (au moins deux
+     * points). Même chemin dans l'autre sens, sans recalcul d'itinéraire ([reversedTrack]) : points,
+     * points d'appui et bivouacs retournés, horodatages retirés ; statistiques recalculées par le
+     * chemin habituel (D+ et D- s'échangent, la durée est réestimée).
+     *
+     * Comme un bivouac posé ou déplacé, c'est une modification EN MÉMOIRE : [dirty] passe à vrai, la
+     * session automatique est persistée, et RIEN n'est écrit dans la banque tant que l'utilisateur
+     * n'enregistre pas (fermer passe par la confirmation existante, le fichier reste intact). Ce n'est
+     * donc pas le patron de [estimateElevation], qui réécrit l'entrée de la banque d'office quand rien
+     * n'est en attente. Une estimation d'altitude en cours est abandonnée de fait : son résultat ne
+     * s'applique qu'à la trace d'origine.
+     */
+    fun reverseOpenTrack() {
+        val state = _uiState.value as? GpxImportUiState.Loaded ?: return
+        val track = state.track
+        if (track.points.size < 2) return
+        val reversed = reversedTrack(track)
+        val bivouacs = reversedBivouacPoints(_bivouacPoints.value, track.points.size)
+        _dragPreview.value = null
+        _bivouacPoints.value = bivouacs
+        _uiState.value = state.copy(track = reversed, stats = computeTotalStats(reversed.points, bivouacs))
         _dirty.value = true
         persistCurrentState()
     }
