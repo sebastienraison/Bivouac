@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.Pts.A
 import com.bivouac.app.route.Pts.B
@@ -164,7 +165,13 @@ class RouteDraftSnapTest {
 
             override fun unbind() = Unit
 
-            override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult =
+            override suspend fun route(
+                from: RoutePoint,
+                to: RoutePoint,
+                maxRunningSeconds: Int?,
+                variant: RouteVariant,
+                markedLevel: MarkedLevel,
+            ): RoutingResult =
                 RoutingResult.Success(FakeRoutingEngine.geometry(snap(from), snap(to), 1000.0, 1100.0))
         }
         val vm = RouteCreationViewModel(application, handle, engine)

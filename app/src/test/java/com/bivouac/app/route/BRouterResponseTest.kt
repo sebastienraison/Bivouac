@@ -13,12 +13,12 @@ import org.junit.Test
 class BRouterResponseTest {
 
     private val onePoint = listOf(TrackPoint(45.0, 6.0, 1000.0, null))
-    private val fakeParser: (String) -> List<TrackPoint> = { onePoint }
+    private val fakeParser: (String) -> BRouterTrack = { BRouterTrack(onePoint, null) }
 
     @Test
-    fun gpxIsASuccess() {
-        assertEquals(RoutingResult.Success(onePoint), classifyBRouterResponse("<?xml version=\"1.0\"?><gpx/>", fakeParser))
-        assertEquals(RoutingResult.Success(onePoint), classifyBRouterResponse("\n  <gpx/>", fakeParser))
+    fun jsonIsASuccess() {
+        assertEquals(RoutingResult.Success(onePoint), classifyBRouterResponse("{\"type\":\"FeatureCollection\"}", fakeParser))
+        assertEquals(RoutingResult.Success(onePoint), classifyBRouterResponse("\n  {}", fakeParser))
     }
 
     @Test
@@ -40,10 +40,13 @@ class BRouterResponseTest {
     }
 
     @Test
-    fun unreadableOrEmptyGpxIsAnOtherError() {
-        val throwing: (String) -> List<TrackPoint> = { throw java.io.IOException("bad") }
-        assertEquals(RoutingResult.OtherError("Unreadable BRouter GPX: bad"), classifyBRouterResponse("<gpx>", throwing))
-        assertEquals(RoutingResult.OtherError("BRouter returned an empty track"), classifyBRouterResponse("<gpx/>") { emptyList() })
+    fun unreadableOrEmptyJsonIsAnOtherError() {
+        val throwing: (String) -> BRouterTrack = { throw java.io.IOException("bad") }
+        assertEquals(RoutingResult.OtherError("Unreadable BRouter json: bad"), classifyBRouterResponse("{", throwing))
+        assertEquals(
+            RoutingResult.OtherError("BRouter returned an empty track"),
+            classifyBRouterResponse("{}") { BRouterTrack(emptyList(), null) },
+        )
     }
 
     @Test

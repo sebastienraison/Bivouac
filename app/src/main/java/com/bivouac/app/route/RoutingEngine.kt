@@ -1,5 +1,6 @@
 package com.bivouac.app.route
 
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 
 /**
@@ -15,7 +16,7 @@ data class RoutePoint(val latitude: Double, val longitude: Double)
  * dialogues, le moteur n'expose aucun texte destiné à l'utilisateur.
  */
 sealed interface RoutingResult {
-    /** Géométrie du tronçon, extrémités comprises, telle que lue par GpxParser. */
+    /** Géométrie du tronçon, extrémités comprises, telle que lue dans la réponse json de BRouter. */
     data class Success(val points: List<TrackPoint>) : RoutingResult
 
     /** BRouter absent ou invisible : la liaison au service a été refusée. */
@@ -29,6 +30,23 @@ sealed interface RoutingResult {
 
     /** Tout autre refus ; [message] est le texte brut, non traduit. */
     data class OtherError(val message: String) : RoutingResult
+}
+
+/**
+ * RIC-258 (lot R1a) : le niveau de « Préférer le balisé », valeur du paramètre `hiking_routes_preference`
+ * du profil. Le texte est celui envoyé à BRouter, tel quel : un nombre, jamais `true`, et jamais
+ * formaté avec la langue de l'appareil (une virgule décimale serait lue comme un séparateur).
+ * Le réglage qui choisira le niveau arrive au lot R2 ; d'ici là, [DEFAULT].
+ */
+enum class MarkedLevel(val text: String) {
+    LOW("0.60"),
+    MEDIUM("1.0"),
+    HIGH("2.0"),
+    ;
+
+    companion object {
+        val DEFAULT = HIGH
+    }
 }
 
 /** RIC-23 : état de la liaison au service, au moment où l'appelant la demande. */
@@ -54,6 +72,15 @@ interface RoutingEngine {
      * Lot G1 : [maxRunningSeconds], s'il est donné, borne la durée du calcul côté BRouter (paramètre
      * `maxRunningTime`, en secondes) ; un dépassement revient en [RoutingResult.OtherError]. Null :
      * le réglage par défaut de BRouter, celui de l'écran de création.
+     *
+     * RIC-258 (lot R1a) : [variant] est l'itinéraire voulu ([RouteVariant.CLASSIC] : aucun paramètre
+     * de plus, le calcul d'avant) ; [markedLevel] n'a d'effet que pour [RouteVariant.MARKED].
      */
-    suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int? = null): RoutingResult
+    suspend fun route(
+        from: RoutePoint,
+        to: RoutePoint,
+        maxRunningSeconds: Int? = null,
+        variant: RouteVariant = RouteVariant.CLASSIC,
+        markedLevel: MarkedLevel = MarkedLevel.DEFAULT,
+    ): RoutingResult
 }

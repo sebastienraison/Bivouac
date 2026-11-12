@@ -1,5 +1,6 @@
 package com.bivouac.app.route
 
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -68,7 +69,13 @@ class FakeRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+    override suspend fun route(
+        from: RoutePoint,
+        to: RoutePoint,
+        maxRunningSeconds: Int?,
+        variant: RouteVariant,
+        markedLevel: MarkedLevel,
+    ): RoutingResult {
         val call = Call(from, to)
         calls += call
         try {
@@ -107,7 +114,13 @@ class ImmediateRoutingEngine : RoutingEngine {
         unbindCount++
     }
 
-    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+    override suspend fun route(
+        from: RoutePoint,
+        to: RoutePoint,
+        maxRunningSeconds: Int?,
+        variant: RouteVariant,
+        markedLevel: MarkedLevel,
+    ): RoutingResult {
         calls++
         return RoutingResult.Success(FakeRoutingEngine.geometry(from, to, 1000.0, 1100.0))
     }

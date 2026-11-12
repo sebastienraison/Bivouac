@@ -11,8 +11,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.net.toUri
 import btools.routingapp.IBRouterService
-import com.bivouac.app.data.gpx.GpxParser
-import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.data.model.RouteVariant
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +31,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   suffit à le voir. Liaison en 93 à 157 ms. BRouter absent : `bindService` rend false, sans
  *   exception ;
  * - `getTrackFromParams` est BLOQUANT (32 à 214 ms par tronçon de rando) : jamais sur le fil
- *   principal. Il rend le GPX en texte, ou un message d'erreur en texte, jamais d'exception ;
+ *   principal. Il rend le tracé en texte, ou un message d'erreur en texte, jamais d'exception ;
+ * - RIC-258 (lot R1a, mesures du 12/11 sur le S22, BRouter 1.7.10) : `trackFormat=json` rend un
+ *   GeoJSON dont les `messages` disent, voie par voie, les étiquettes OpenStreetMap ([BRouterJson]) ;
+ *   `extraParams` (`clé=valeur&clé=valeur`, valeurs NUMÉRIQUES : `true` fait échouer l'appel) remplace
+ *   n'importe quelle variable du profil ;
  * - le prototype appelait le service un tronçon à la fois (un seul fil d'appel). Les appels restent
  *   donc sérialisés ici ([callMutex]) : la tenue de BRouter sous appels concurrents n'a pas été
  *   mesurée, et un calcul en attente du verrou reste annulable, donc un tronçon devenu obsolète ne
@@ -111,11 +114,17 @@ class BRouterEngine(context: Context) : RoutingEngine {
      * Sans liaison (jamais faite ou refusée) : [RoutingResult.NotInstalled]. Liaison faite mais
      * connexion jamais arrivée dans [CONNECT_TIMEOUT_MS] : [RoutingResult.OtherError].
      */
-    override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+    override suspend fun route(
+        from: RoutePoint,
+        to: RoutePoint,
+        maxRunningSeconds: Int?,
+        variant: RouteVariant,
+        markedLevel: MarkedLevel,
+    ): RoutingResult {
         if (!bound) return RoutingResult.NotInstalled
         val svc = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { service.filterNotNull().first() }
             ?: return RoutingResult.OtherError("BRouter service not connected")
-        val params = routeParams(from, to, maxRunningSeconds)
+        val params = routeParams(from, to, maxRunningSeconds, variant, markedLevel)
         return callMutex.withLock {
             withContext(Dispatchers.IO) {
                 val raw = try {
@@ -126,7 +135,7 @@ class BRouterEngine(context: Context) : RoutingEngine {
                     Log.w(TAG, "BRouter call failed", e)
                     return@withContext RoutingResult.OtherError(e.toString())
                 }
-                classifyBRouterResponse(raw) { gpx -> GpxParser.parse(gpx.byteInputStream()).points }
+                classifyBRouterResponse(raw, BRouterJson::read)
             }
         }
     }
@@ -143,12 +152,33 @@ class BRouterEngine(context: Context) : RoutingEngine {
          * Paramètres d'un appel à `getTrackFromParams`. Lot G1 : `maxRunningTime` (secondes, en texte
          * comme les autres) n'est posé que si [maxRunningSeconds] est donné ; le banc du 09/11 a
          * établi que BRouter le respecte.
+         *
+         * RIC-258 (lot R1a) : toujours `trackFormat=json`, Classique compris ; `extraParams` n'est posé
+         * que pour un itinéraire autre que [RouteVariant.CLASSIC] ([extraParams]).
          */
-        internal fun routeParams(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): Bundle = Bundle().apply {
+        internal fun routeParams(
+            from: RoutePoint,
+            to: RoutePoint,
+            maxRunningSeconds: Int?,
+            variant: RouteVariant = RouteVariant.CLASSIC,
+            markedLevel: MarkedLevel = MarkedLevel.DEFAULT,
+        ): Bundle = Bundle().apply {
             putString("lonlats", lonlatsParam(from, to))
             putString("profile", PROFILE)
-            putString("trackFormat", "gpx")
+            putString("trackFormat", "json")
             if (maxRunningSeconds != null) putString("maxRunningTime", maxRunningSeconds.toString())
+            extraParams(variant, markedLevel)?.let { putString("extraParams", it) }
+        }
+
+        /**
+         * Les variables du profil que remplace chaque itinéraire, mesurées sur le S22 le 12/11 :
+         * valeurs numériques seulement. Null pour [RouteVariant.CLASSIC] : la clé n'est pas posée.
+         */
+        internal fun extraParams(variant: RouteVariant, markedLevel: MarkedLevel): String? = when (variant) {
+            RouteVariant.CLASSIC -> null
+            RouteVariant.MARKED -> "hiking_routes_preference=${markedLevel.text}"
+            RouteVariant.AVOID_ROADS -> "Offroad_factor=3"
+            RouteVariant.SHORTEST -> "shortest_way=1"
         }
 
         private fun serviceIntent(): Intent = Intent().setClassName(PACKAGE, SERVICE_CLASS)
@@ -189,18 +219,20 @@ private val PROFILE_MISSING = Regex("""^Profile \S+ does not exists?\b""")
 private val TILE_MISSING = Regex("""datafile (\S+)\.rd5 not found""")
 
 /**
- * RIC-23 : classe la réponse texte de `getTrackFromParams`. [parseGpx] lit un GPX (GpxParser en
- * production ; paramètre pour tester le classement sans Robolectric).
+ * RIC-23 : classe la réponse texte de `getTrackFromParams`. RIC-258 (lot R1a) : un succès est un
+ * json ([readJson] : [BRouterJson.read] en production ; paramètre pour tester le classement sans
+ * Robolectric) ; les refus restent des textes bruts. Un json illisible ou sans point est un refus
+ * [RoutingResult.OtherError], comme l'était un GPX illisible.
  */
-internal fun classifyBRouterResponse(raw: String?, parseGpx: (String) -> List<TrackPoint>): RoutingResult {
+internal fun classifyBRouterResponse(raw: String?, readJson: (String) -> BRouterTrack): RoutingResult {
     if (raw == null) return RoutingResult.OtherError("BRouter returned no result")
     val text = raw.trim()
-    if (text.startsWith("<")) {
+    if (text.startsWith("{")) {
         return try {
-            val points = parseGpx(text)
-            if (points.isEmpty()) RoutingResult.OtherError("BRouter returned an empty track") else RoutingResult.Success(points)
+            val track = readJson(text)
+            if (track.points.isEmpty()) RoutingResult.OtherError("BRouter returned an empty track") else RoutingResult.Success(track.points)
         } catch (e: Exception) {
-            RoutingResult.OtherError("Unreadable BRouter GPX: ${e.message}")
+            RoutingResult.OtherError("Unreadable BRouter json: ${e.message}")
         }
     }
     if (PROFILE_MISSING.containsMatchIn(text)) return RoutingResult.NotReady

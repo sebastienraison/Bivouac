@@ -9,10 +9,12 @@ import com.bivouac.app.data.db.SavedTrackRepository
 import com.bivouac.app.data.elevation.ElevationModel
 import com.bivouac.app.data.elevation.GeoPosition
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.LegState
 import com.bivouac.app.route.RouteDraft
 import com.bivouac.app.route.RouteLeg
@@ -68,7 +70,13 @@ class GpxImportMakeEditableTest {
             unbinds++
         }
 
-        override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+        override suspend fun route(
+            from: RoutePoint,
+            to: RoutePoint,
+            maxRunningSeconds: Int?,
+            variant: RouteVariant,
+            markedLevel: MarkedLevel,
+        ): RoutingResult {
             calls++
             return answer(from, to)
         }

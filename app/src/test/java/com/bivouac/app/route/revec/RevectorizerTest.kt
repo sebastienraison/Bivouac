@@ -1,9 +1,11 @@
 package com.bivouac.app.route.revec
 
 import com.bivouac.app.data.model.HikeTrack
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.RoutePoint
 import com.bivouac.app.route.RoutingEngine
 import com.bivouac.app.route.RoutingResult
@@ -59,7 +61,13 @@ class RevectorizerTest {
 
         override fun unbind() = Unit
 
-        override suspend fun route(from: RoutePoint, to: RoutePoint, maxRunningSeconds: Int?): RoutingResult {
+        override suspend fun route(
+            from: RoutePoint,
+            to: RoutePoint,
+            maxRunningSeconds: Int?,
+            variant: RouteVariant,
+            markedLevel: MarkedLevel,
+        ): RoutingResult {
             val a = indexOf(from)
             val b = indexOf(to)
             calls += a to b
