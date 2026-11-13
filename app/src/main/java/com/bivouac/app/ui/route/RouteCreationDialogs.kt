@@ -6,20 +6,35 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocation
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Straight
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -30,14 +45,18 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.bivouac.app.R
+import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.route.BivouacRemovalNotice
 import com.bivouac.app.route.LegMode
+import com.bivouac.app.route.LegOthers
 import com.bivouac.app.route.StraightLegElevation
 import com.bivouac.app.ui.components.ChoiceOptionCard
 import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
+import com.bivouac.app.ui.components.GainIconColor
 import java.util.Locale
 
 /**
@@ -71,7 +90,14 @@ internal fun straightLegElevationText(elevation: StraightLegElevation?): Int? = 
     StraightLegElevation.MODEL, StraightLegElevation.UNIFORM_SLOPE, null -> null
 }
 
-/** Fenêtre de l'appui long sur un tronçon (maquette, écrans 4 et 6). */
+/**
+ * Fenêtre de l'appui long sur un tronçon (maquette, écrans 4 et 6).
+ *
+ * RIC-258 (lot R2) : un tronçon calculé par les sentiers liste ses quatre itinéraires ([variants], écran 5),
+ * chacun avec un bouton radio, le retenu coché ; en choisir un le retient ([onRetain]) puis ferme la fenêtre ([onDismiss]).
+ * [onShown] est appelé une fois à l'ouverture : c'est là que l'écran demande les autres itinéraires.
+ * Sous un séparateur, les choix d'avant. Sans [variants] (tronçon droit, pas calculé), la fenêtre d'avant.
+ */
 @Composable
 internal fun LegMenuDialog(
     legNumber: Int,
@@ -81,7 +107,12 @@ internal fun LegMenuDialog(
     onChangeMode: (LegMode) -> Unit,
     onInsert: () -> Unit,
     onDismiss: () -> Unit,
+    variants: LegOthers? = null,
+    calibration: SpeedCalibration = SpeedCalibration.DEFAULT,
+    onRetain: (RouteVariant) -> Unit = {},
+    onShown: () -> Unit = {},
 ) {
+    LaunchedEffect(Unit) { onShown() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -95,7 +126,10 @@ internal fun LegMenuDialog(
         },
         text = {
             BottomAnchoredDialogEffect()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 // Omise si le tronçon n'est pas calculé.
                 if (stats != null) {
                     Text(
@@ -111,6 +145,12 @@ internal fun LegMenuDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (mode == LegMode.TRAILS && variants != null) {
+                    variantOptions(variants).forEach { option ->
+                        VariantOptionRow(option, stats, calibration, variants.retained, onRetain, onDismiss)
+                    }
+                    HorizontalDivider()
                 }
                 if (mode == LegMode.STRAIGHT) {
                     ChoiceOptionCard(
@@ -139,6 +179,70 @@ internal fun LegMenuDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel_button)) }
         },
     )
+}
+
+/**
+ * Une ligne de la fenêtre d'un tronçon : un bouton radio, le nom de l'itinéraire (suivi de l'icône
+ * d'alerte pour une cote de 4 ou plus) et son sous-titre selon son état. Grisée et inerte quand elle
+ * n'est pas sélectionnable (même tracé, en calcul, indisponible).
+ */
+@Composable
+private fun VariantOptionRow(
+    option: VariantOption,
+    retainedStats: TrackStats?,
+    calibration: SpeedCalibration,
+    retained: RouteVariant,
+    onRetain: (RouteVariant) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val state = option.state
+    val subtitle = when (state) {
+        VariantOptionState.Retained -> retainedStats?.let { legStatsLine(it) }.orEmpty()
+        is VariantOptionState.Ready -> {
+            val line = legStatsLine(state.assessment.stats(calibration))
+            val detail = variantDetail(state.assessment)
+            if (detail == null) line else stringResource(R.string.route_variant_option_detail, line, variantDetailText(context, detail))
+        }
+        is VariantOptionState.SameTrack -> stringResource(R.string.route_variant_same_track, stringResource(state.sameAs.nameRes()))
+        VariantOptionState.Computing -> stringResource(R.string.route_variant_computing)
+        VariantOptionState.Unavailable -> stringResource(R.string.route_variant_unavailable)
+    }
+    val alert = state is VariantOptionState.Ready && variantDetail(state.assessment) is VariantDetail.Difficult
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (option.selectable) 1f else 0.38f)
+            .selectable(
+                selected = option.selected,
+                enabled = option.selectable,
+                role = Role.RadioButton,
+                onClick = {
+                    // Choisir un itinéraire le retient puis ferme la fenêtre ; le retenu, déjà coché, ferme seulement.
+                    if (option.variant != retained) onRetain(option.variant)
+                    onDismiss()
+                },
+            )
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RadioButton(selected = option.selected, onClick = null, enabled = option.selectable)
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(option.variant.nameRes()), style = MaterialTheme.typography.bodyLarge)
+                if (alert) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = stringResource(R.string.route_difficult_marker_description),
+                        tint = GainIconColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** Fenêtre de l'appui long sur un point (maquette, écran 7). */

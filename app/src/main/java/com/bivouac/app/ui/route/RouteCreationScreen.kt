@@ -105,6 +105,7 @@ fun RouteCreationScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val calibration by viewModel.activeCalibration.collectAsStateWithLifecycle()
     val availability by viewModel.availability.collectAsStateWithLifecycle()
     val draft = state.draft
     val editedId = viewModel.editedBankedId
@@ -407,7 +408,7 @@ fun RouteCreationScreen(
             isLoop = draft.isLoop,
             save = saveState,
             undoEnabled = state.canUndo && mode == RouteEditMode.None,
-            context = contextLine(mode, state.revecChoice, draft.isLoop),
+            context = contextLine(mode, state.revecChoice, draft.isLoop, labelsShown = variantLabels.isNotEmpty()),
             onSave = ::finish,
             onUndo = viewModel::undo,
             onQuit = ::requestQuit,
@@ -417,6 +418,8 @@ fun RouteCreationScreen(
             profilePoints = shownProfilePoints,
             cursorIndex = profileCursor.index,
             onCursorDragged = profileCursor::place,
+            variant = state.currentVariant,
+            warnings = difficultWarnings(draft),
         )
     }
 
@@ -504,6 +507,7 @@ fun RouteCreationScreen(
         RouteMenu.None -> Unit
         is RouteMenu.Leg -> {
             val leg = draft.legs.getOrNull(m.legIndex)
+            val variantsOfLeg = remember(draft, state.proposalLevel, m.legIndex) { viewModel.legOthers(m.legIndex) }
             if (leg == null) {
                 menu = RouteMenu.None
             } else {
@@ -521,6 +525,13 @@ fun RouteCreationScreen(
                         mode = RouteEditMode.Insert(m.legIndex)
                     },
                     onDismiss = { menu = RouteMenu.None },
+                    // Lot R2 : les quatre itinéraires du tronçon, relus quand le brouillon change (un autre
+                    // itinéraire qui arrive met la fenêtre à jour) ; la demande part à l'ouverture.
+                    variants = variantsOfLeg,
+                    calibration = calibration,
+                    // La fenêtre se ferme d'elle-même après le choix (onDismiss).
+                    onRetain = { variant -> viewModel.retainVariant(m.legIndex, variant) },
+                    onShown = { viewModel.requestOthers(m.legIndex) },
                 )
             }
         }

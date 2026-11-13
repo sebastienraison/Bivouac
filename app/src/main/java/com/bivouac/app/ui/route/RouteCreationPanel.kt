@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,11 +47,18 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.RevecLevelChoice
 import com.bivouac.app.route.revec.RevecLevel
@@ -58,6 +66,7 @@ import com.bivouac.app.ui.components.DrawerStop
 import com.bivouac.app.ui.components.ElevationProfile
 import com.bivouac.app.ui.components.GainIconColor
 import com.bivouac.app.ui.components.StatsRows
+import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.ThreeStopDrawerHandle
 import com.bivouac.app.ui.components.ThreeStopDrawerStopRow
 import com.bivouac.app.ui.components.rememberThreeStopDrawerState
@@ -103,6 +112,10 @@ internal fun RouteCreationPanel(
     profilePoints: List<TrackPoint>? = null,
     cursorIndex: Int? = null,
     onCursorDragged: (Int) -> Unit = {},
+    // RIC-258 (lot R2) : l'itinéraire en cours (nommé dans le sous-titre ; null : sous-titre d'avant) et les
+    // lignes d'avertissement des passages difficiles, sous les statistiques.
+    variant: RouteVariant? = null,
+    warnings: List<DifficultWarning> = emptyList(),
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -160,7 +173,7 @@ internal fun RouteCreationPanel(
                     ThreeStopDrawerHandle(drawer, Modifier.align(Alignment.CenterHorizontally))
                     PanelSummary(
                         title, stats, missingElevationLegs, pointCount, isLoop, save, undoEnabled, context,
-                        onSave, onUndo, onQuit, onCancelMode, onSelectLevel,
+                        onSave, onUndo, onQuit, onCancelMode, onSelectLevel, variant, warnings,
                     )
                     ThreeStopDrawerStopRow(drawer)
                 }
@@ -205,6 +218,8 @@ private fun PanelSummary(
     onQuit: () -> Unit,
     onCancelMode: () -> Unit,
     onSelectLevel: (RevecLevel) -> Unit,
+    variant: RouteVariant?,
+    warnings: List<DifficultWarning>,
 ) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -231,17 +246,19 @@ private fun PanelSummary(
             }
         }
         if (stats != null) {
+            val base = if (isLoop) {
+                stringResource(R.string.route_create_stats_loop, pointCount)
+            } else {
+                pluralStringResource(R.plurals.route_create_stats, pointCount, pointCount)
+            }
             Text(
-                text = if (isLoop) {
-                    stringResource(R.string.route_create_stats_loop, pointCount)
-                } else {
-                    pluralStringResource(R.plurals.route_create_stats, pointCount, pointCount)
-                },
+                text = if (variant == null) AnnotatedString(base) else statsWithVariant(base, stringResource(variant.nameRes())),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
             StatsRows(stats)
+            warnings.forEach { DifficultWarningLine(it) }
             if (missingElevationLegs > 0) {
                 Text(
                     pluralStringResource(R.plurals.route_create_elevation_partial, missingElevationLegs, missingElevationLegs),
@@ -276,16 +293,69 @@ private fun PanelSummary(
                     Spacer(Modifier.height(6.dp))
                     RevecLevelSelector(context.choice, onSelectLevel)
                 }
-                ContextLine.Hint -> Row(
+                ContextLine.Hint, ContextLine.VariantsHint -> Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text(stringResource(R.string.route_create_hint), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        stringResource(if (context == ContextLine.VariantsHint) R.string.route_create_hint_variants else R.string.route_create_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 ContextLine.None -> Unit
             }
         }
+    }
+}
+
+/**
+ * RIC-258 (lot R2) : le sous-titre « 2 points · itinéraire : Classique », le nom de l'itinéraire en gras
+ * (la mise en évidence des dialogues de l'écran, `boldTile` : du gras, sans couleur ni fond).
+ */
+@Composable
+private fun statsWithVariant(statsText: String, variantName: String): AnnotatedString {
+    val full = stringResource(R.string.route_create_stats_with_variant, statsText, variantName)
+    return boldPart(full, variantName)
+}
+
+/** [text] avec la dernière occurrence de [part] en gras ; [text] tel quel si [part] n'y est pas. */
+internal fun boldPart(text: String, part: String): AnnotatedString = buildAnnotatedString {
+    val start = text.lastIndexOf(part)
+    if (start < 0 || part.isEmpty()) {
+        append(text)
+    } else {
+        append(text.substring(0, start))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
+        append(text.substring(start + part.length))
+    }
+}
+
+/** Une ligne d'avertissement (maquette, écran 4) : l'icône d'alerte et le texte, en orange (celui du D+). */
+@Composable
+private fun DifficultWarningLine(warning: DifficultWarning) {
+    val context = LocalContext.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 4.dp),
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = stringResource(R.string.route_difficult_marker_description),
+            tint = GainIconColor,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            stringResource(
+                R.string.route_difficult_warning,
+                warning.legNumber,
+                formatGroupedInt(warning.meters),
+                difficultTrailText(context, warning.sac),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = GainIconColor,
+        )
     }
 }
 
