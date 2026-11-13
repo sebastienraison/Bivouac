@@ -5,14 +5,24 @@ import com.bivouac.app.route.revec.LocalProjection
 import com.bivouac.app.route.revec.hausdorffMeters
 
 /**
- * RIC-258 (lot R1b) : les deux réglages des itinéraires, valeurs par défaut en attendant le lot R2
- * (qui les fera choisir). Un seul endroit : le contrôleur et le ViewModel les lisent ici.
+ * RIC-258 (lot R2) : le réglage « Itinéraires proposés », seuil de la règle de proposition en
+ * pourcentage de la longueur du tracé retenu : Peu 20, Normalement 10, Beaucoup 5.
+ */
+enum class ProposalLevel(val thresholdPercent: Int) {
+    FEW(20),
+    NORMAL(10),
+    MANY(5),
+}
+
+/**
+ * RIC-258 (lots R1b et R2) : les valeurs par défaut des deux réglages des itinéraires (section
+ * « Création de parcours » des Réglages). Un seul endroit : les préférences, le contrôleur et le
+ * ViewModel les lisent ici.
  */
 object RouteVariantDefaults {
     val MARKED_LEVEL: MarkedLevel = MarkedLevel.DEFAULT
 
-    /** Seuil de la règle de proposition, en pourcentage de la longueur du tracé retenu (20, 10 ou 5). */
-    const val PROPOSAL_THRESHOLD_PERCENT = 10
+    val PROPOSAL_LEVEL: ProposalLevel = ProposalLevel.NORMAL
 }
 
 /** Lot R1b : deux tracés à 10 m ou moins l'un de l'autre sont le même tracé. */

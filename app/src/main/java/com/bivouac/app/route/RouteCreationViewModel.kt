@@ -59,6 +59,11 @@ data class RouteCreationState(
     val currentVariant: RouteVariant = RouteVariant.CLASSIC,
     /** Lot R1b : les indices des tronçons créés par la dernière action, ceux dont l'écran montrera les étiquettes. */
     val proposedLegIndices: List<Int> = emptyList(),
+    /**
+     * Lot R2 : le réglage « Itinéraires proposés », seuil de la règle de proposition. Dans l'état pour que
+     * l'écran recalcule ses étiquettes dès qu'il change, même pendant une création ouverte.
+     */
+    val proposalLevel: ProposalLevel = RouteVariantDefaults.PROPOSAL_LEVEL,
 )
 
 /** Lot I : les niveaux proposés par le sélecteur, dans l'ordre d'affichage, et celui qui est affiché. */
@@ -164,9 +169,23 @@ class RouteCreationViewModel internal constructor(
     private val _availability = MutableStateFlow(engine.bind())
     val availability: StateFlow<EngineAvailability> = _availability.asStateFlow()
 
-    private val controller = RouteDraftController(engine, viewModelScope, straightLegs, RouteVariantDefaults.MARKED_LEVEL)
+    private val settings = SettingsPreferences(application)
 
-    val activeCalibration: StateFlow<SpeedCalibration> = SettingsPreferences(application).effectiveCalibration
+    /**
+     * Lot R2 : « Préférence pour le balisé », suivi en continu depuis les préférences (aucune lecture
+     * bloquante du fil principal : le contrôleur lit la dernière valeur reçue au départ de chaque calcul).
+     * Avant la première lecture du fichier (quelques millisecondes à l'ouverture), c'est le défaut.
+     */
+    internal val routeMarkedLevel: StateFlow<MarkedLevel> = settings.routeMarkedLevel
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RouteVariantDefaults.MARKED_LEVEL)
+
+    /** Lot R2 : « Itinéraires proposés », même principe ; lu par [legOthers] et par l'état. */
+    internal val proposalLevel: StateFlow<ProposalLevel> = settings.routeProposalLevel
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RouteVariantDefaults.PROPOSAL_LEVEL)
+
+    private val controller = RouteDraftController(engine, viewModelScope, straightLegs) { routeMarkedLevel.value }
+
+    val activeCalibration: StateFlow<SpeedCalibration> = settings.effectiveCalibration
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
 
     val state: StateFlow<RouteCreationState> = combine(
@@ -197,6 +216,8 @@ class RouteCreationViewModel internal constructor(
             currentVariant = draft.currentVariant,
             proposedLegIndices = draft.proposedLegIndices,
         )
+    }.combine(proposalLevel) { state, level ->
+        state.copy(proposalLevel = level)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RouteCreationState(RouteDraft.EMPTY, false, null))
 
     // Mode modification : vrai dès que le brouillon vient de l'entrée (chargé, ou restauré après la
@@ -367,11 +388,11 @@ class RouteCreationViewModel internal constructor(
 
     /**
      * Lot R1b : les autres itinéraires du tronçon [legIndex] et ce que la règle de proposition en dit
-     * (réglages de [RouteVariantDefaults]) ; null hors tronçon calculé par les sentiers. Calcul pur, à la
+     * (réglage « Itinéraires proposés » en cours) ; null hors tronçon calculé par les sentiers. Calcul pur, à la
      * demande : l'écran le lit quand l'état change, pas à chaque résultat d'un autre tronçon.
      */
     fun legOthers(legIndex: Int): LegOthers? =
-        controller.draft.value.legOthers(legIndex, RouteVariantDefaults.PROPOSAL_THRESHOLD_PERCENT)
+        controller.draft.value.legOthers(legIndex, proposalLevel.value.thresholdPercent)
 
     /** En-tête de la fenêtre d'un tronçon : longueur, D+, D-. */
     fun legStats(legIndex: Int): TrackStats? = controller.draft.value.legStats(legIndex, activeCalibration.value)

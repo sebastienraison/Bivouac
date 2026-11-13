@@ -58,7 +58,9 @@ class RouteDraftController(
     private val engine: RoutingEngine,
     private val scope: CoroutineScope,
     private val straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL,
-    private val markedLevel: MarkedLevel = RouteVariantDefaults.MARKED_LEVEL,
+    // Lot R2 : relu au départ de CHAQUE appel au service (pas figé à la construction) : un changement du
+    // réglage vaut pour tout calcul qui commence après lui, jamais pour ceux déjà partis ni déjà rendus.
+    private val markedLevel: () -> MarkedLevel = { RouteVariantDefaults.MARKED_LEVEL },
 ) {
     private val _draft = MutableStateFlow(RouteDraft.EMPTY)
     val draft: StateFlow<RouteDraft> = _draft.asStateFlow()
@@ -342,7 +344,7 @@ class RouteDraftController(
                     if (straight) {
                         RoutingResult.Success(straightLegs.build(from, to))
                     } else {
-                        engine.route(from, to, null, variant, markedLevel)
+                        engine.route(from, to, null, variant, markedLevel())
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -411,7 +413,7 @@ class RouteDraftController(
         val to = d.points[i + 1]
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val result = try {
-                engine.route(from, to, OTHER_ROUTE_MAX_SECONDS, variant, markedLevel)
+                engine.route(from, to, OTHER_ROUTE_MAX_SECONDS, variant, markedLevel())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

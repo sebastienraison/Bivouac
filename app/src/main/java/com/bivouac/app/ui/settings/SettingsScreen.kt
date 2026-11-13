@@ -39,9 +39,11 @@ import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,6 +100,8 @@ import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.formatDuration
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.nav.AppScreenHeader
+import com.bivouac.app.route.MarkedLevel
+import com.bivouac.app.route.ProposalLevel
 import com.bivouac.app.ui.nav.AppSection
 import java.time.Instant
 import java.time.ZoneId
@@ -133,6 +137,8 @@ fun SettingsScreen(
     val selectedTrackCount by viewModel.selectedTrackCount.collectAsStateWithLifecycle()
     val journalTrackCount by viewModel.journalTrackCount.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
+    val routeMarkedLevel by viewModel.routeMarkedLevel.collectAsStateWithLifecycle()
+    val routeProposalLevel by viewModel.routeProposalLevel.collectAsStateWithLifecycle()
     val photosEnabled by viewModel.photosEnabled.collectAsStateWithLifecycle()
     val photoStorageMode by viewModel.photoStorageMode.collectAsStateWithLifecycle()
     val photoStorage by viewModel.photoStorage.collectAsStateWithLifecycle()
@@ -270,6 +276,12 @@ fun SettingsScreen(
             NonFreeFeaturesSection(
                 disabled = nonFreeFeaturesDisabled,
                 onToggle = viewModel::setNonFreeFeaturesDisabled,
+            )
+            RouteCreationSection(
+                markedLevel = routeMarkedLevel,
+                onMarkedLevelSelected = viewModel::setRouteMarkedLevel,
+                proposalLevel = routeProposalLevel,
+                onProposalLevelSelected = viewModel::setRouteProposalLevel,
             )
             JournalPhotosSection(
                 enabled = photosEnabled,
@@ -1096,6 +1108,81 @@ private fun NonFreeFeaturesSection(disabled: Boolean, onToggle: (Boolean) -> Uni
             trailing = { Switch(checked = disabled, onCheckedChange = onToggle) },
         )
     }
+}
+
+/**
+ * RIC-258 (lot R2) : la section « Création de parcours », deux sélecteurs à trois boutons construits
+ * comme celui du calcul de vitesse. « Préférence pour le balisé » vaut pour chaque calcul d'itinéraire
+ * qui commence après le changement (les itinéraires déjà calculés ne sont pas recalculés) ;
+ * « Itinéraires proposés » s'applique aussitôt aux étiquettes, même pendant une création ouverte.
+ */
+@Composable
+internal fun RouteCreationSection(
+    markedLevel: MarkedLevel,
+    onMarkedLevelSelected: (MarkedLevel) -> Unit,
+    proposalLevel: ProposalLevel,
+    onProposalLevelSelected: (ProposalLevel) -> Unit,
+) {
+    SettingsSection(label = stringResource(R.string.settings_route_section_title)) {
+        SettingsRow(
+            icon = Icons.Default.Route,
+            title = stringResource(R.string.settings_route_marked_label),
+            subtitle = stringResource(R.string.settings_route_marked_description),
+        )
+        ThreeLevelSelector(
+            levels = MarkedLevel.entries,
+            selected = markedLevel,
+            onSelect = onMarkedLevelSelected,
+            labelRes = MarkedLevel::labelRes,
+        )
+        SettingsRow(
+            icon = Icons.Default.Tune,
+            title = stringResource(R.string.settings_route_proposals_label),
+            subtitle = stringResource(R.string.settings_route_proposals_description),
+        )
+        ThreeLevelSelector(
+            levels = ProposalLevel.entries,
+            selected = proposalLevel,
+            onSelect = onProposalLevelSelected,
+            labelRes = ProposalLevel::labelRes,
+            modifier = Modifier.padding(bottom = 14.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> ThreeLevelSelector(
+    levels: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    labelRes: (T) -> Int,
+    modifier: Modifier = Modifier,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        levels.forEachIndexed { index, level ->
+            SegmentedButton(
+                selected = level == selected,
+                onClick = { onSelect(level) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = levels.size),
+                label = { Text(stringResource(labelRes(level))) },
+            )
+        }
+    }
+}
+
+@StringRes
+internal fun MarkedLevel.labelRes(): Int = when (this) {
+    MarkedLevel.LOW -> R.string.settings_route_marked_low
+    MarkedLevel.MEDIUM -> R.string.settings_route_marked_medium
+    MarkedLevel.HIGH -> R.string.settings_route_marked_high
+}
+
+@StringRes
+internal fun ProposalLevel.labelRes(): Int = when (this) {
+    ProposalLevel.FEW -> R.string.settings_route_proposals_few
+    ProposalLevel.NORMAL -> R.string.settings_route_proposals_normal
+    ProposalLevel.MANY -> R.string.settings_route_proposals_many
 }
 
 /**
