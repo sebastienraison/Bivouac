@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bivouac.app.R
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.prefs.SavedMapPosition
 import com.bivouac.app.route.LegMode
@@ -101,11 +102,19 @@ private fun dashEffect(density: Float, phasePx: Float) = DashPathEffect(
     phasePx,
 )
 
+// Lot R2 : tracé estompé d'un autre itinéraire (4 dp sous un liseré de 8 dp) ; zone de toucher d'une étiquette
+// élargie de 4 dp ; repère « ! » d'un passage difficile (24 dp, centré).
+private const val VARIANT_LINE_WIDTH_DP = 4f
+private const val VARIANT_OUTLINE_WIDTH_DP = 8f
+private const val LABEL_TOUCH_SLOP_DP = 4f
+
 /** RIC-23 : ce que la carte de création remonte à l'écran. */
 internal class RouteMapCallbacks(
     val onShortPress: (location: RoutePoint, action: ShortPressAction) -> Unit,
     val onLongPress: (target: LongPressTarget) -> Unit,
     val onPositionChanged: (SavedMapPosition) -> Unit,
+    /** Lot R2 : le toucher d'une étiquette ; aucun point n'est posé. */
+    val onVariantTapped: (legIndex: Int, variant: RouteVariant) -> Unit = { _, _ -> },
 )
 
 /**
@@ -145,6 +154,12 @@ internal fun RouteCreationMap(
     cursorPoints: List<TrackPoint> = emptyList(),
     cursorIndex: Int? = null,
     onCursorCleared: () -> Unit = {},
+    // RIC-258 (lot R2) : les autres itinéraires proposés (tracé estompé et étiquette) et les points de départ
+    // des passages difficiles des tracés retenus (repère « ! », inerte). [labelsTouchable] : faux en mode
+    // Insérer ou Déplacer, où tout toucher donne la position demandée.
+    variantLabels: List<VariantLabel> = emptyList(),
+    difficultMarkers: List<TrackPoint> = emptyList(),
+    labelsTouchable: Boolean = true,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -174,12 +189,22 @@ internal fun RouteCreationMap(
     latest.callbacks = callbacks
     latest.visibleHeightPx = visibleHeightPx
     latest.topInsetPx = topInsetPx
+    latest.labelsTouchable = labelsTouchable
 
     val lastLayer = remember { mutableStateOf(selectedLayer) }
     val lastRecenterSignal = remember { mutableIntStateOf(recenterSignal) }
-    val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density) }
+    val eventsOverlay = remember(mapView) { routeEventsOverlay(mapView, latest, TRACK_TAP_TOLERANCE_DP * density, LABEL_TOUCH_SLOP_DP * density) }
     val computingLines = remember(mapView) { ComputingLegLines() }
     val cursorLayer = remember(mapView) { InertCursorLayer(mapView) }
+    // Lot R2 : les étiquettes sont dessinées sur la carte ; cette aide les rend lisibles et activables par TalkBack.
+    val labelsAccessibility = remember(mapView) {
+        VariantLabelsAccessibility(
+            host = mapView,
+            labels = { latest.labelsOverlay },
+            touchable = { latest.labelsTouchable },
+            onTake = { target -> latest.callbacks?.onVariantTapped?.invoke(target.legIndex, target.variant) },
+        ).also { mapView.accessibilityDelegate = it }
+    }
 
     // Lot D3 : l'indicateur de calcul. Ne tourne que pendant qu'un tronçon calcule (la clé change
     // dès que le dernier a répondu : l'effet est annulé, plus rien ne bouge ni ne se redessine) et
@@ -262,7 +287,11 @@ internal fun RouteCreationMap(
                     lastLayer.value = selectedLayer
                 }
                 val cursorMarker = cursorLayer.render(cursorPoints, cursorIndex, onCursorCleared)
-                renderRoute(view, draft, bivouacs, originTrack, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value, computingLines, cursorMarker)
+                renderRoute(
+                    view, draft, bivouacs, originTrack, highlightedLeg, copyrightOverlay, eventsOverlay, attributionTopInset.value,
+                    computingLines, cursorMarker, variantLabels, difficultMarkers,
+                ) { latest.labelsOverlay = it }
+                labelsAccessibility.labelsChanged()
                 if (recenterSignal != lastRecenterSignal.intValue) {
                     lastRecenterSignal.intValue = recenterSignal
                     if (draft.points.isNotEmpty()) {
@@ -284,20 +313,35 @@ private class LatestRouteMapState {
     var callbacks: RouteMapCallbacks? = null
     var visibleHeightPx: Int = Int.MAX_VALUE
     var topInsetPx: Int = 0
+
+    /** Lot R2 : l'overlay des étiquettes du dernier rendu (ses rectangles servent au toucher), et si elles se touchent. */
+    var labelsOverlay: VariantLabelsOverlay? = null
+    var labelsTouchable: Boolean = true
 }
 
-private fun routeEventsOverlay(mapView: MapView, latest: LatestRouteMapState, tolerancePx: Float): MapEventsOverlay =
+/** Lot R2 : un appui court résolu, remis à l'écran : retenir l'itinéraire d'une étiquette (aucun point), ou l'action de la carte. */
+internal fun deliverTap(resolution: TapResolution, location: RoutePoint, callbacks: RouteMapCallbacks?) {
+    when (resolution) {
+        is TapResolution.TakeVariant -> callbacks?.onVariantTapped?.invoke(resolution.legIndex, resolution.variant)
+        is TapResolution.OnMap -> callbacks?.onShortPress?.invoke(location, resolution.action)
+    }
+}
+
+private fun routeEventsOverlay(mapView: MapView, latest: LatestRouteMapState, tolerancePx: Float, labelSlopPx: Float): MapEventsOverlay =
     MapEventsOverlay(object : MapEventsReceiver {
         override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
             val draft = latest.draft
             val projection = mapView.projection
-            val action = RouteTouchResolver.shortPress(
+            // Lot R2 : le toucher d'une étiquette est résolu avant celui de la carte.
+            val resolution = RouteTouchResolver.tap(
                 touch = projection.pixel(p),
+                labels = if (latest.labelsTouchable) latest.labelsOverlay?.targets.orEmpty() else emptyList(),
                 points = draft.points.map { projection.pixel(it) },
                 isLoop = draft.isLoop,
                 tolerancePx = tolerancePx,
+                slopPx = labelSlopPx,
             )
-            latest.callbacks?.onShortPress?.invoke(RoutePoint(p.latitude, p.longitude), action)
+            deliverTap(resolution, RoutePoint(p.latitude, p.longitude), latest.callbacks)
             return true
         }
 
@@ -345,6 +389,9 @@ private fun renderRoute(
     attributionTopInsetDp: Float,
     computingLines: ComputingLegLines,
     cursorMarker: Marker? = null,
+    variantLabels: List<VariantLabel> = emptyList(),
+    difficultMarkers: List<TrackPoint> = emptyList(),
+    onLabelsOverlay: (VariantLabelsOverlay?) -> Unit = {},
 ) {
     val context = mapView.context
     val density = context.resources.displayMetrics.density
@@ -369,6 +416,13 @@ private fun renderRoute(
     if (originTrack.size >= 2) {
         val origin = originTrack.map { GeoPoint(it.latitude, it.longitude) }
         mapView.overlays.add(trackPolyline(mapView, origin, R.color.route_origin_track, ORIGIN_TRACK_WIDTH_DP, dashed = false))
+    }
+
+    // Lot R2 : les autres itinéraires proposés, estompés, SOUS les tracés pleins.
+    for (label in variantLabels) {
+        val faded = label.points.map { GeoPoint(it.latitude, it.longitude) }
+        mapView.overlays.add(trackPolyline(mapView, faded, R.color.route_variant_line_outline, VARIANT_OUTLINE_WIDTH_DP, dashed = false))
+        mapView.overlays.add(trackPolyline(mapView, faded, R.color.route_variant_line, VARIANT_LINE_WIDTH_DP, dashed = false))
     }
 
     draft.legs.forEachIndexed { i, leg ->
@@ -398,6 +452,18 @@ private fun renderRoute(
         }
     }
 
+    // Lot R2 : le repère « ! » au départ de chaque passage difficile des tracés retenus. Inerte (transparent
+    // aux touchers, comme les autres marqueurs) : il ne capte ni le toucher ni l'appui long.
+    val difficultDescription = context.getString(R.string.route_difficult_marker_description)
+    for (start in difficultMarkers) {
+        mapView.overlays.add(
+            marker(mapView, start, R.drawable.ic_marker_difficult, touchTransparent = true).apply {
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                title = difficultDescription
+            },
+        )
+    }
+
     // Mode modification : les bivouacs de l'entrée, à leur position d'origine, sous les autres
     // marqueurs. Comme eux, transparents aux touchers : ils ne se modifient pas ici.
     for (bivouac in bivouacs) {
@@ -424,6 +490,12 @@ private fun renderRoute(
 
     // RIC-23 (lot P2) : le repère du curseur du profil, au-dessus des marqueurs, inerte aux touchers.
     if (cursorMarker != null) mapView.overlays.add(cursorMarker)
+
+    // Lot R2 : les étiquettes, par-dessus tout le reste ; elles ne dessinent que, leur toucher est résolu
+    // par l'overlay d'événements ci-dessous.
+    val labelsOverlay = if (variantLabels.isEmpty()) null else VariantLabelsOverlay(context, variantLabels)
+    if (labelsOverlay != null) mapView.overlays.add(labelsOverlay)
+    onLabelsOverlay(labelsOverlay)
 
     // En dernier : reçoit tout toucher en premier.
     mapView.overlays.add(eventsOverlay)

@@ -1,5 +1,6 @@
 package com.bivouac.app.ui.route
 
+import com.bivouac.app.data.model.RouteVariant
 import kotlin.math.hypot
 
 /** RIC-23 : une position à l'écran, en pixels, dans le repère de la carte. */
@@ -29,6 +30,17 @@ sealed interface LongPressTarget {
 }
 
 /**
+ * RIC-258 (lot R2) : ce qu'un appui court sur la carte de création décide : retenir l'itinéraire d'une
+ * étiquette, ou ce que la carte faisait déjà ([ShortPressAction]).
+ */
+sealed interface TapResolution {
+    /** Le toucher tombe sur l'étiquette de l'itinéraire [variant] du tronçon [legIndex] : aucun point n'est posé. */
+    data class TakeVariant(val legIndex: Int, val variant: RouteVariant) : TapResolution
+
+    data class OnMap(val action: ShortPressAction) : TapResolution
+}
+
+/**
  * RIC-23 : la résolution des touchers de l'écran de création, en fonction pure. Tout se passe en
  * pixels écran : l'appelant convertit la position du toucher, celle des points et la géométrie des
  * tronçons avec la projection de la carte, et la tolérance de 24 dp (TRACK_TAP_TOLERANCE_DP) avec
@@ -50,6 +62,25 @@ object RouteTouchResolver {
         isLoop -> ShortPressAction.NOTHING
         points.size >= 2 && distance(touch, points.first()) <= tolerancePx -> ShortPressAction.CLOSE_LOOP
         else -> ShortPressAction.ADD_POINT
+    }
+
+    /**
+     * Appui court avec étiquettes (lot R2) : le toucher d'une étiquette est résolu AVANT celui de la
+     * carte ; la dernière dessinée, donc la plus haute, l'emporte. [slopPx] élargit chaque rectangle
+     * (zone de toucher). Hors étiquette : [shortPress], tel qu'avant.
+     */
+    internal fun tap(
+        touch: PixelPoint,
+        labels: List<LabelTarget>,
+        points: List<PixelPoint>,
+        isLoop: Boolean,
+        tolerancePx: Float,
+        slopPx: Float = 0f,
+    ): TapResolution {
+        labels.lastOrNull { it.box.contains(touch.x, touch.y, slopPx) }?.let {
+            return TapResolution.TakeVariant(it.legIndex, it.variant)
+        }
+        return TapResolution.OnMap(shortPress(touch, points, isLoop, tolerancePx))
     }
 
     /**

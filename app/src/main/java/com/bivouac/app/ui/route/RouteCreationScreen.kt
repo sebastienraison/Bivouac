@@ -328,7 +328,16 @@ fun RouteCreationScreen(
             }
         },
         onPositionChanged = settings::savePosition,
+        // Lot R2 : retenir un itinéraire par son étiquette ; le tronçon reste proposé (l'ancien s'estompe à son tour).
+        onVariantTapped = { legIndex, variant -> viewModel.retainVariant(legIndex, variant) },
     )
+
+    // Lot R2 : les étiquettes suivent le brouillon et le réglage « Itinéraires proposés » (recalculées dès que l'un
+    // des deux change), et les repères des passages difficiles le brouillon.
+    val variantLabels = remember(draft, state.proposedLegIndices, state.proposalLevel) {
+        variantLabels(draft, state.proposedLegIndices, state.proposalLevel.thresholdPercent)
+    }
+    val difficultMarkers = remember(draft) { difficultMarkerPoints(draft) }
 
     val highlightedLeg = when {
         mode is RouteEditMode.Insert -> (mode as RouteEditMode.Insert).legIndex
@@ -359,6 +368,9 @@ fun RouteCreationScreen(
                 cursorPoints = shownProfilePoints.orEmpty(),
                 cursorIndex = profileCursor.index,
                 onCursorCleared = profileCursor::clear,
+                variantLabels = variantLabels,
+                difficultMarkers = difficultMarkers,
+                labelsTouchable = mode == RouteEditMode.None,
             )
         }
 
