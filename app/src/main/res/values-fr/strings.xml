@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v35.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v36.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v35.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v36.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -843,4 +843,31 @@
     <string name="settings_route_proposals_few">Peu</string>
     <string name="settings_route_proposals_normal">Normalement</string>
     <string name="settings_route_proposals_many">Beaucoup</string>
+
+    <!-- Création de parcours (RIC-23, lot R2b : couleurs, avantage et inconvénient) -->
+    <string name="route_variant_less_length">%1$s km de moins</string>
+    <string name="route_variant_more_length">%1$s km de plus</string>
+    <string name="route_variant_less_gain">%1$s m de D+ en moins</string>
+    <string name="route_variant_more_gain">%1$s m de D+ en plus</string>
+    <string name="route_variant_but">mais %1$s</string>
+    <string name="route_variant_gain_and_cost">%1$s, %2$s</string>
+    <plurals name="route_difficult_signal">
+        <item quantity="one">%1$d passage difficile</item>
+        <item quantity="many">%1$d passages difficiles</item>
+        <item quantity="other">%1$d passages difficiles</item>
+    </plurals>
+    <string name="route_details_difficult_title">Passages difficiles</string>
+    <string name="route_help_open">Aide : choisir un itinéraire</string>
+    <string name="route_help_title">Choisir un itinéraire</string>
+    <string name="route_help_disabled">Les propositions sont désactivées dans les Réglages : appui long sur un tronçon pour changer d\'itinéraire.</string>
+    <string name="route_help_intro">Chaque tronçon suit l\'itinéraire en cours, en trait plein. Les autres itinéraires qui en valent la peine apparaissent estompés :</string>
+    <string name="route_help_labels">Leur étiquette dit en gras ce qu\'on y gagne, puis ce que ça coûte :</string>
+    <string name="route_help_actions">Toucher une étiquette pour prendre cet itinéraire. Appui long sur un tronçon pour revoir les quatre. Une icône d\'alerte signale un passage difficile (T4 et plus).</string>
+    <string name="route_help_settings">Réglages, Création de parcours : itinéraire par défaut, ou aucune proposition.</string>
+    <string name="route_help_dont_show">Ne plus afficher</string>
+
+    <!-- Réglages (RIC-23, lot R2b : itinéraires) -->
+    <string name="settings_route_default_label">Itinéraire par défaut</string>
+    <string name="settings_route_default_description">Celui de chaque nouveau parcours.</string>
+    <string name="settings_route_proposals_none">Aucun</string>
 </resources>
