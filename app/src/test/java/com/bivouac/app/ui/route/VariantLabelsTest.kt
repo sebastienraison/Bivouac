@@ -1,5 +1,6 @@
 package com.bivouac.app.ui.route
 
+import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
@@ -16,7 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** RIC-258 (lot R2) : la partie pure des étiquettes : seconde ligne, arrondi, accroche, empilement, repères. */
+/** RIC-258 (lots R2 et R2b) : la partie pure des étiquettes : gain, inconvénient, arrondi, accroche, empilement, repères. */
 class VariantLabelsTest {
 
     private fun assessment(
@@ -41,56 +42,145 @@ class VariantLabelsTest {
     // --- Arrondi ---
 
     @Test
-    fun deltasAreRoundedToTenthsOfAKilometreWithFiftyMetersAsTheFirstTenth() {
+    fun lengthsAreRoundedToTenthsOfAKilometreAndAscentToTenMeters() {
         assertEquals(0, tenthsOfKm(49.9))
         assertEquals(1, tenthsOfKm(50.0))
         assertEquals(4, tenthsOfKm(-400.0))
-        assertEquals(-3, signedTenthsOfKm(-300.0))
-        assertEquals(4, signedTenthsOfKm(420.0))
-        assertEquals(0, signedTenthsOfKm(-30.0))
-        assertNull(signedTenthsOfKm(null))
+        assertEquals(0, ascentRounded(4.9))
+        assertEquals(10, ascentRounded(5.0))
+        assertEquals(200, ascentRounded(-204.0))
+        assertEquals(210, ascentRounded(205.0))
     }
 
-    // --- Seconde ligne ---
+    private fun stats(gain: Double, available: Boolean = true) = TrackStats(1000.0, gain, 0.0, 10, elevationAvailable = available)
 
     @Test
-    fun aGradeOfFourOrMoreComesFirstWhateverTheOtherGaps() {
-        val a = assessment(RouteVariant.SHORTEST, road = -900.0, marked = 500.0, sac = 4)
-        assertEquals(VariantDetail.Difficult(4), variantDetail(a))
-        assertEquals(VariantDetail.Difficult(5), variantDetail(assessment(RouteVariant.AVOID_ROADS, road = -900.0, sac = 5)))
-        assertEquals(VariantDetail.Difficult(6), variantDetail(assessment(RouteVariant.MARKED, marked = 900.0, sac = 6)))
+    fun theAscentGapNeedsAnUsableAltitudeOnBothTracks() {
+        assertEquals(200.0, ascentDeltaMeters(stats(100.0), stats(300.0))!!, 0.001)
+        assertEquals(-50.0, ascentDeltaMeters(stats(100.0), stats(50.0))!!, 0.001)
+        assertNull(ascentDeltaMeters(stats(100.0, available = false), stats(300.0)))
+        assertNull(ascentDeltaMeters(stats(100.0), stats(300.0, available = false)))
+    }
+
+    private fun note(
+        variant: RouteVariant,
+        retained: RouteVariant = RouteVariant.CLASSIC,
+        length: Double? = 0.0,
+        road: Double? = 0.0,
+        marked: Double? = 0.0,
+        ascent: Double? = null,
+        rate: Double = 150.0,
+        sac: Int? = null,
+    ) = variantNote(assessment(variant, road = road, marked = marked, length = length, sac = sac), retained, ascent, rate)
+
+    // --- Gain (première ligne) ---
+
+    @Test
+    fun eachOtherRouteGainsOnItsOwnCriterion() {
+        assertEquals(VariantGain.LessLength(3), note(RouteVariant.SHORTEST, length = -300.0, road = -900.0, marked = 700.0).gain)
+        assertEquals(VariantGain.MoreMarked(8), note(RouteVariant.MARKED, length = 100.0, road = -900.0, marked = 800.0).gain)
+        assertEquals(VariantGain.LessRoad(9), note(RouteVariant.AVOID_ROADS, length = 400.0, road = -900.0, marked = 700.0).gain)
     }
 
     @Test
-    fun theOwnCriterionComesBeforeTheOthers() {
-        val avoid = assessment(RouteVariant.AVOID_ROADS, road = -900.0, marked = 700.0)
-        assertEquals(VariantDetail.LessRoad(9), variantDetail(avoid))
-        val marked = assessment(RouteVariant.MARKED, road = -900.0, marked = 700.0)
-        assertEquals(VariantDetail.MoreMarked(7), variantDetail(marked))
-        assertEquals(VariantDetail.LessMarked(2), variantDetail(assessment(RouteVariant.MARKED, road = 0.0, marked = -200.0)))
-        assertEquals(VariantDetail.MoreRoad(3), variantDetail(assessment(RouteVariant.AVOID_ROADS, road = 300.0, marked = 700.0)))
+    fun aCriterionThatGoesTheWrongWayOrRoundsToZeroHasNoGain() {
+        assertNull(note(RouteVariant.SHORTEST, length = 300.0).gain)
+        assertNull(note(RouteVariant.SHORTEST, length = -40.0).gain)
+        assertNull(note(RouteVariant.MARKED, marked = -500.0).gain)
+        assertNull(note(RouteVariant.AVOID_ROADS, road = 49.0).gain)
+        assertEquals(VariantGain.LessRoad(1), note(RouteVariant.AVOID_ROADS, road = -50.0).gain)
+        assertNull("sans mesures", note(RouteVariant.SHORTEST, length = null).gain)
     }
 
     @Test
-    fun withoutAnOwnCriterionTheRoadGapComesBeforeTheMarkedGap() {
-        assertEquals(VariantDetail.LessRoad(5), variantDetail(assessment(RouteVariant.CLASSIC, road = -500.0, marked = 900.0)))
-        assertEquals(VariantDetail.MoreMarked(9), variantDetail(assessment(RouteVariant.CLASSIC, road = 0.0, marked = 900.0)))
-        assertEquals(VariantDetail.LessRoad(4), variantDetail(assessment(RouteVariant.SHORTEST, road = -400.0, marked = 0.0)))
+    fun theClassicGainsOnItsStrongestOfEffortRoadAndMarked() {
+        // Le D+ pèse plus que la longueur : 200 m de D+ en moins à 150 m par km, c'est 1,3 km ; la longueur n'en vaut que 0,1.
+        assertEquals(VariantGain.LessAscent(200), note(RouteVariant.CLASSIC, length = -100.0, ascent = -200.0).gain)
+        // La longueur pèse plus : 1 km contre 100 m de D+ (0,7 km).
+        assertEquals(VariantGain.LessLength(10), note(RouteVariant.CLASSIC, length = -1000.0, ascent = -100.0).gain)
+        // La route en moins ou le balisé en plus l'emportent quand ils pèsent plus que l'effort.
+        assertEquals(VariantGain.LessRoad(20), note(RouteVariant.CLASSIC, length = -100.0, road = -2000.0, marked = 500.0, ascent = -150.0).gain)
+        assertEquals(VariantGain.MoreMarked(25), note(RouteVariant.CLASSIC, length = -100.0, road = -900.0, marked = 2500.0).gain)
+        // Un D+ en plus ou une longueur en plus ne sont pas des gains.
+        assertEquals(VariantGain.LessLength(2), note(RouteVariant.CLASSIC, length = -200.0, ascent = 300.0).gain)
     }
 
     @Test
-    fun aGapThatRoundsToZeroIsNotWrittenAndTheNextOneTakesOver() {
-        // Critère propre à 0,0 km (40 m) : on passe à l'écart de balisé.
-        assertEquals(VariantDetail.MoreMarked(6), variantDetail(assessment(RouteVariant.AVOID_ROADS, road = -40.0, marked = 600.0)))
-        // 50 m s'arrondit à 0,1 km : il s'écrit.
-        assertEquals(VariantDetail.LessRoad(1), variantDetail(assessment(RouteVariant.AVOID_ROADS, road = -50.0)))
+    fun theClassicWithNoGainHasNone() {
+        assertNull(note(RouteVariant.CLASSIC, length = 500.0, road = 300.0, marked = -200.0, ascent = 100.0).gain)
+        assertNull("tout s'arrondit à zéro", note(RouteVariant.CLASSIC, length = -40.0, road = -30.0, marked = 20.0, ascent = -4.0).gain)
+    }
+
+    @Test
+    fun theRateOfTheCalibrationWeighsTheAscent() {
+        // 100 m de D+ en moins : 1,0 km à 100 m par km (devant 0,8 km de longueur), 0,5 km à 200 m par km (derrière).
+        assertEquals(VariantGain.LessAscent(100), note(RouteVariant.CLASSIC, length = -800.0, ascent = -100.0, rate = 100.0).gain)
+        assertEquals(VariantGain.LessLength(8), note(RouteVariant.CLASSIC, length = -800.0, ascent = -100.0, rate = 200.0).gain)
+    }
+
+    // --- Inconvénient (seconde ligne) ---
+
+    @Test
+    fun aGradeOfFourOrMoreComesBeforeTheEffort() {
+        val c = note(RouteVariant.SHORTEST, length = -300.0, road = 900.0, marked = -500.0, ascent = 500.0, sac = 4)
+        assertEquals(VariantCost.Difficult(4), c.cost)
+        assertEquals(VariantCost.Difficult(5), note(RouteVariant.AVOID_ROADS, length = 900.0, sac = 5).cost)
+        assertEquals(VariantCost.Difficult(6), note(RouteVariant.MARKED, sac = 6).cost)
+    }
+
+    @Test
+    fun theEffortCostIsTheHeavierOfLengthAndAscentInItsOwnUnit() {
+        // L'exemple de la recette : balisé à +0,1 km et +200 m de D+ : « 200 m de D+ en plus », à 150 comme à 100 m par km.
+        assertEquals(VariantCost.MoreAscent(200), note(RouteVariant.MARKED, length = 100.0, marked = 800.0, ascent = 200.0, rate = 150.0).cost)
+        assertEquals(VariantCost.MoreAscent(200), note(RouteVariant.MARKED, length = 100.0, marked = 800.0, ascent = 200.0, rate = 100.0).cost)
+        // La longueur pèse plus : 0,9 km contre 30 m de D+.
+        assertEquals(VariantCost.MoreLength(9), note(RouteVariant.AVOID_ROADS, length = 900.0, road = -900.0, ascent = 30.0).cost)
+        // Le D+ en moins ne coûte rien.
+        assertNull(note(RouteVariant.SHORTEST, length = -300.0, ascent = -100.0).cost)
+    }
+
+    @Test
+    fun theEffortComesBeforeWhatTheRetainedOffered() {
+        val c = note(RouteVariant.CLASSIC, retained = RouteVariant.MARKED, length = 500.0, marked = -1100.0)
+        assertEquals(VariantCost.MoreLength(5), c.cost)
+    }
+
+    @Test
+    fun whenTheRetainedIsMarkedTheLostMarkedComesAlone() {
+        assertEquals(VariantCost.LessMarked(11), note(RouteVariant.CLASSIC, retained = RouteVariant.MARKED, road = 300.0, marked = -1100.0).cost)
+        assertNull(note(RouteVariant.CLASSIC, retained = RouteVariant.MARKED, road = 300.0, marked = 0.0).cost)
+    }
+
+    @Test
+    fun whenTheRetainedAvoidsRoadsTheRoadGainedBackComesAlone() {
+        assertEquals(VariantCost.MoreRoad(9), note(RouteVariant.CLASSIC, retained = RouteVariant.AVOID_ROADS, road = 900.0, marked = -400.0).cost)
+        assertNull(note(RouteVariant.CLASSIC, retained = RouteVariant.AVOID_ROADS, road = 0.0, marked = -400.0).cost)
+    }
+
+    @Test
+    fun otherwiseTheRoadGainedBackComesBeforeTheLostMarked() {
+        assertEquals(VariantCost.MoreRoad(4), note(RouteVariant.SHORTEST, road = 400.0, marked = -700.0, length = -300.0).cost)
+        assertEquals(VariantCost.LessMarked(7), note(RouteVariant.SHORTEST, road = 0.0, marked = -700.0, length = -300.0).cost)
+        assertEquals(VariantCost.MoreRoad(3), note(RouteVariant.MARKED, retained = RouteVariant.SHORTEST, road = 300.0, marked = 700.0).cost)
     }
 
     @Test
     fun withNothingLeftThereIsNoSecondLine() {
-        assertNull(variantDetail(assessment(RouteVariant.SHORTEST, road = 0.0, marked = 0.0)))
-        assertNull(variantDetail(assessment(RouteVariant.SHORTEST, road = -30.0, marked = 49.0)))
-        assertNull(variantDetail(assessment(RouteVariant.CLASSIC, road = null, marked = null)))
+        assertNull(note(RouteVariant.SHORTEST, length = -300.0).cost)
+        assertNull(note(RouteVariant.SHORTEST, length = -300.0, road = 40.0, marked = -49.0, ascent = 4.0).cost)
+        assertNull(note(RouteVariant.CLASSIC, length = null, road = null, marked = null).cost)
+    }
+
+    @Test
+    fun withoutUsableAltitudeTheAscentDoesNotCount() {
+        assertEquals(VariantCost.MoreRoad(4), note(RouteVariant.MARKED, retained = RouteVariant.CLASSIC, road = 400.0, marked = 800.0, ascent = null).cost)
+        assertEquals(VariantGain.LessLength(2), note(RouteVariant.CLASSIC, length = -200.0, ascent = null).gain)
+    }
+
+    @Test
+    fun aZeroOrNegativeRateIgnoresTheAscentInsteadOfDividingByIt() {
+        assertNull(note(RouteVariant.MARKED, marked = 800.0, ascent = 200.0, rate = 0.0).cost)
+        assertEquals(VariantGain.LessLength(1), note(RouteVariant.CLASSIC, length = -100.0, ascent = -500.0, rate = -3.0).gain)
     }
 
     // --- Accroche ---
@@ -181,16 +271,13 @@ class VariantLabelsTest {
     }
 
     @Test
-    fun theLabelsOfAProposedLegCarryTheLengthGapTheDetailAndAnAnchorOnTheirOwnTrack() {
+    fun theLabelsOfAProposedLegCarryTheGainTheCostAndAnAnchorOnTheirOwnTrack() {
         val h = computedHarness()
         val labels = variantLabels(h.draft, h.draft.proposedLegIndices, ProposalLevel.NORMAL.thresholdPercent)
         assertEquals(listOf(RouteVariant.MARKED, RouteVariant.AVOID_ROADS, RouteVariant.SHORTEST), labels.map { it.variant })
         assertTrue(labels.all { it.legIndex == 0 })
-        assertEquals(listOf(1, 3, -3), labels.map { it.lengthDeltaTenthsKm })
-        assertEquals(
-            listOf(VariantDetail.Difficult(4), VariantDetail.LessRoad(5), null),
-            labels.map { it.detail },
-        )
+        assertEquals(listOf(VariantGain.MoreMarked(6), VariantGain.LessRoad(5), VariantGain.LessLength(3)), labels.map { it.note.gain })
+        assertEquals(listOf(VariantCost.Difficult(4), VariantCost.MoreLength(3), null), labels.map { it.note.cost })
         assertTrue(labels.all { it.anchor in it.points })
     }
 

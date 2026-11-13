@@ -142,12 +142,13 @@ class LegMenuDialogTest {
     }
 
     @Test
-    fun aReadyVariantShowsItsStatsAndItsGapAndADifficultOneTheAlertIcon() {
+    fun aReadyVariantShowsItsStatsItsGainAndItsCostAndADifficultOneTheAlertIcon() {
         show(full)
-        // « Classique » : route en plus de 0,9 km par rapport au retenu (Éviter les routes).
-        rule.onNode(hasText("km · D+", substring = true) and hasText("0,9 km de route en plus", substring = true)).assertIsDisplayed()
-        // « Plus court » : cote 4, l'alerte après le nom et le complément « par un sentier difficile (T4) ».
-        rule.onNode(hasText("par un sentier difficile (T4)", substring = true)).assertIsDisplayed()
+        // « Classique » (retenu : Éviter les routes) : son gain d'effort (le D+ de la fixture, bien moindre que celui
+        // du retenu), puis « mais » et la route en plus : les deux joints par une virgule (lot R2b).
+        rule.onNode(hasText("km · D+", substring = true) and hasText("m de D+ en moins, mais 0,9 km de route en plus", substring = true)).assertIsDisplayed()
+        // « Plus court » : cote 4, l'alerte après le nom et l'inconvénient « mais par un sentier difficile (T4) ».
+        rule.onNode(hasText("mais par un sentier difficile (T4)", substring = true)).assertIsDisplayed()
         rule.onNodeWithContentDescription("Passage difficile").assertIsDisplayed()
     }
 

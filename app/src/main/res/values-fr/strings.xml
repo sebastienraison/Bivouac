@@ -815,7 +815,6 @@
     <string name="route_variant_shortest">Plus court</string>
     <string name="route_create_stats_with_variant">%1$s · itinéraire : %2$s</string>
     <string name="route_create_hint_variants">Toucher une étiquette pour prendre cet itinéraire. Toute autre action garde le tracé plein.</string>
-    <string name="route_variant_label">%1$s · %2$s km</string>
     <string name="route_variant_less_road">%1$s km de route en moins</string>
     <string name="route_variant_more_road">%1$s km de route en plus</string>
     <string name="route_variant_more_marked">%1$s km de balisé en plus</string>

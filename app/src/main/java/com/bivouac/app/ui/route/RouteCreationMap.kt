@@ -50,6 +50,7 @@ import com.bivouac.app.ui.map.defaultMapZoom
 import com.bivouac.app.ui.map.fitToTrack
 import com.bivouac.app.ui.map.marker
 import com.bivouac.app.ui.map.trackPolyline
+import com.bivouac.app.ui.map.trackPolylineColored
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,10 +103,11 @@ private fun dashEffect(density: Float, phasePx: Float) = DashPathEffect(
     phasePx,
 )
 
-// Lot R2 : tracé estompé d'un autre itinéraire (4 dp sous un liseré de 8 dp) ; zone de toucher d'une étiquette
-// élargie de 4 dp ; repère « ! » d'un passage difficile (24 dp, centré).
-private const val VARIANT_LINE_WIDTH_DP = 4f
-private const val VARIANT_OUTLINE_WIDTH_DP = 8f
+// Lot R2 : tracé estompé d'un autre itinéraire ; zone de toucher d'une étiquette élargie de 4 dp ; repère « ! »
+// d'un passage difficile (24 dp, centré). Lot R2b : plus fin que le plein (4 dp sous un liseré de 10 dp), à
+// 3 dp sous un liseré de 6 dp, dans la couleur de son itinéraire à 38 % d'opacité (VariantColors.kt).
+private const val VARIANT_LINE_WIDTH_DP = 3f
+private const val VARIANT_OUTLINE_WIDTH_DP = 6f
 private const val LABEL_TOUCH_SLOP_DP = 4f
 
 /** RIC-23 : ce que la carte de création remonte à l'écran. */
@@ -418,11 +420,11 @@ private fun renderRoute(
         mapView.overlays.add(trackPolyline(mapView, origin, R.color.route_origin_track, ORIGIN_TRACK_WIDTH_DP, dashed = false))
     }
 
-    // Lot R2 : les autres itinéraires proposés, estompés, SOUS les tracés pleins.
+    // Lots R2 et R2b : les autres itinéraires proposés, estompés (leur couleur à 38 %), SOUS les tracés pleins.
     for (label in variantLabels) {
         val faded = label.points.map { GeoPoint(it.latitude, it.longitude) }
         mapView.overlays.add(trackPolyline(mapView, faded, R.color.route_variant_line_outline, VARIANT_OUTLINE_WIDTH_DP, dashed = false))
-        mapView.overlays.add(trackPolyline(mapView, faded, R.color.route_variant_line, VARIANT_LINE_WIDTH_DP, dashed = false))
+        mapView.overlays.add(trackPolylineColored(mapView, faded, fadedVariantColor(context, label.variant), VARIANT_LINE_WIDTH_DP, dashed = false))
     }
 
     draft.legs.forEachIndexed { i, leg ->
@@ -445,9 +447,9 @@ private fun renderRoute(
             is LegState.Computed -> if (leg.mode == LegMode.STRAIGHT) {
                 mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line, 4f, dashed = true))
             } else {
-                // Comme une trace : bleu avec liseré blanc.
+                // Comme une trace (liseré blanc, 4 dp), dans la couleur de son itinéraire (lot R2b).
                 mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line_outline, 10f, dashed = false))
-                mapView.overlays.add(trackPolyline(mapView, geometry, R.color.track_line, 4f, dashed = false))
+                mapView.overlays.add(trackPolyline(mapView, geometry, state.variant.colorRes(), 4f, dashed = false))
             }
         }
     }

@@ -197,18 +197,27 @@ private fun VariantOptionRow(
 ) {
     val context = LocalContext.current
     val state = option.state
+    // Lot R2b : le gain et l'inconvénient de la fonction des étiquettes, au taux de la calibration active.
+    val note = (state as? VariantOptionState.Ready)?.let {
+        variantNote(
+            it.assessment,
+            retained,
+            retainedStats?.let { stats -> ascentDeltaMeters(stats, it.assessment.stats(calibration)) },
+            calibration.elevationGainPenaltyMetersPerKm,
+        )
+    }
     val subtitle = when (state) {
         VariantOptionState.Retained -> retainedStats?.let { legStatsLine(it) }.orEmpty()
         is VariantOptionState.Ready -> {
             val line = legStatsLine(state.assessment.stats(calibration))
-            val detail = variantDetail(state.assessment)
-            if (detail == null) line else stringResource(R.string.route_variant_option_detail, line, variantDetailText(context, detail))
+            val complement = note?.let { variantNoteLine(context, it) }
+            if (complement == null) line else stringResource(R.string.route_variant_option_detail, line, complement)
         }
         is VariantOptionState.SameTrack -> stringResource(R.string.route_variant_same_track, stringResource(state.sameAs.nameRes()))
         VariantOptionState.Computing -> stringResource(R.string.route_variant_computing)
         VariantOptionState.Unavailable -> stringResource(R.string.route_variant_unavailable)
     }
-    val alert = state is VariantOptionState.Ready && variantDetail(state.assessment) is VariantDetail.Difficult
+    val alert = note?.cost is VariantCost.Difficult
     Row(
         modifier = Modifier
             .fillMaxWidth()

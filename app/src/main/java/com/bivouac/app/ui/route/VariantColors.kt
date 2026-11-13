@@ -1,7 +1,9 @@
 package com.bivouac.app.ui.route
 
+import android.content.Context
 import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
+import androidx.core.content.ContextCompat
 import com.bivouac.app.R
 import com.bivouac.app.data.model.RouteVariant
 
@@ -25,3 +27,8 @@ internal const val FADED_ALPHA = 0x61
 /** [color] (ARGB) à l'opacité du tracé non retenu, ses composantes rouge, vert et bleu inchangées. */
 @ColorInt
 internal fun fadedColor(@ColorInt color: Int): Int = (color and 0x00FFFFFF) or (FADED_ALPHA shl 24)
+
+/** La couleur du tracé non retenu de l'itinéraire [variant] : la sienne, à 38 % d'opacité. */
+@ColorInt
+internal fun fadedVariantColor(context: Context, variant: RouteVariant): Int =
+    fadedColor(ContextCompat.getColor(context, variant.colorRes()))

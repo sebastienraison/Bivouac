@@ -619,13 +619,22 @@ internal fun trackPolyline(
     @androidx.annotation.ColorRes colorRes: Int,
     widthDp: Float,
     dashed: Boolean,
+): Polyline = trackPolylineColored(mapView, pts, ContextCompat.getColor(mapView.context, colorRes), widthDp, dashed)
+
+/** Comme [trackPolyline], avec une couleur ARGB déjà résolue (le tracé estompé d'un itinéraire, RIC-258 lot R2b). */
+internal fun trackPolylineColored(
+    mapView: MapView,
+    pts: List<GeoPoint>,
+    @androidx.annotation.ColorInt color: Int,
+    widthDp: Float,
+    dashed: Boolean,
 ): Polyline {
     val context = mapView.context
     val density = context.resources.displayMetrics.density
     return Polyline(mapView).apply {
         setPoints(pts)
         paint.apply {
-            color = ContextCompat.getColor(context, colorRes)
+            this.color = color
             style = Paint.Style.STROKE
             strokeWidth = widthDp * density
             strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND

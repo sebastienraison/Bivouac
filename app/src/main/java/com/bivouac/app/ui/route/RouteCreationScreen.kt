@@ -335,8 +335,13 @@ fun RouteCreationScreen(
 
     // Lot R2 : les étiquettes suivent le brouillon et le réglage « Itinéraires proposés » (recalculées dès que l'un
     // des deux change), et les repères des passages difficiles le brouillon.
-    val variantLabels = remember(draft, state.proposedLegIndices, state.proposalLevel) {
-        variantLabels(draft, state.proposedLegIndices, state.proposalLevel.thresholdPercent)
+    // Lot R2b : « Aucun » n'en montre aucune ; le taux de la calibration active pèse le D+ de leurs deux lignes.
+    val variantLabels = remember(draft, state.proposedLegIndices, state.proposalLevel, calibration) {
+        if (state.proposalLevel.showsLabels) {
+            variantLabels(draft, state.proposedLegIndices, state.proposalLevel.thresholdPercent, calibration)
+        } else {
+            emptyList()
+        }
     }
     val difficultMarkers = remember(draft) { difficultMarkerPoints(draft) }
 

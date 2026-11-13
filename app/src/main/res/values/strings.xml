@@ -776,7 +776,6 @@
     <string name="route_variant_shortest">Shortest</string>
     <string name="route_create_stats_with_variant">%1$s · routing: %2$s</string>
     <string name="route_create_hint_variants">Tap a label to take that route. Any other action keeps the solid line.</string>
-    <string name="route_variant_label">%1$s · %2$s km</string>
     <string name="route_variant_less_road">%1$s km less road</string>
     <string name="route_variant_more_road">%1$s km more road</string>
     <string name="route_variant_more_marked">%1$s km more marked trail</string>

@@ -30,14 +30,14 @@ class VariantLabelsOverlayTest {
         controller.setCenter(GeoPoint(45.0, 6.0))
     }
 
-    private fun label(variant: RouteVariant, detail: VariantDetail?) =
-        VariantLabel(0, variant, listOf(TrackPoint(45.0, 6.0, null, null)), TrackPoint(45.0, 6.0, null, null), -3, detail)
+    private fun label(variant: RouteVariant, cost: VariantCost?) =
+        VariantLabel(0, variant, listOf(TrackPoint(45.0, 6.0, null, null)), TrackPoint(45.0, 6.0, null, null), VariantNote(VariantGain.LessLength(3), cost))
 
     @Test
     fun twoLabelsOnTheSamePointAreDrawnApartAndExposedForTheTouch() {
         val overlay = VariantLabelsOverlay(
             context,
-            listOf(label(RouteVariant.SHORTEST, null), label(RouteVariant.AVOID_ROADS, VariantDetail.Difficult(4))),
+            listOf(label(RouteVariant.SHORTEST, null), label(RouteVariant.AVOID_ROADS, VariantCost.Difficult(4))),
         )
         assertEquals("rien avant le premier dessin", emptyList<LabelTarget>(), overlay.targets)
         overlay.draw(Canvas(Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888)), map(), false)
