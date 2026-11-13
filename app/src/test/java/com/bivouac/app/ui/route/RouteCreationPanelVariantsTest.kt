@@ -3,6 +3,9 @@ package com.bivouac.app.ui.route
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -20,9 +23,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** RIC-258 (lot R2) : le panneau montre le mode en cours, l'aide des étiquettes et les avertissements. */
+/** RIC-258 (lots R2 et R2b) : le panneau montre le mode en cours, l'aide des étiquettes, le signal de la Synthèse et la vue Détails. */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "fr")
+@Config(qualifiers = "fr-w411dp-h1000dp")
 class RouteCreationPanelVariantsTest {
 
     @get:Rule
@@ -35,6 +38,7 @@ class RouteCreationPanelVariantsTest {
         variant: RouteVariant? = RouteVariant.CLASSIC,
         warnings: List<DifficultWarning> = emptyList(),
         isLoop: Boolean = false,
+        onOpenHelp: () -> Unit = {},
     ) = rule.setContent {
         MaterialTheme {
             RouteCreationPanel(
@@ -54,6 +58,7 @@ class RouteCreationPanelVariantsTest {
                 onTopMeasured = {},
                 variant = variant,
                 warnings = warnings,
+                onOpenHelp = onOpenHelp,
             )
         }
     }
@@ -103,19 +108,106 @@ class RouteCreationPanelVariantsTest {
         assertEquals(ContextLine.Mode(RouteEditMode.Insert(0)), contextLine(RouteEditMode.Insert(0), null, false, labelsShown = true))
         val choice = RevecLevelChoice(listOf(com.bivouac.app.route.revec.RevecLevel.CLOSE), com.bivouac.app.route.revec.RevecLevel.CLOSE)
         assertEquals(ContextLine.Choice(choice), contextLine(RouteEditMode.None, choice, false, labelsShown = true))
-        assertEquals("boucle fermée : pas d'aide d'avant, donc rien à remplacer", ContextLine.None, contextLine(RouteEditMode.None, null, true, labelsShown = true))
     }
 
     @Test
-    fun oneWarningLineShowsTheLegTheLengthAndTheGrade() {
+    fun theVariantsHintAlsoShowsOnAClosedLoopWhileLabelsAreShown() {
+        assertEquals(ContextLine.VariantsHint, contextLine(RouteEditMode.None, null, true, labelsShown = true))
+        assertEquals("sans étiquette, boucle fermée : rien", ContextLine.None, contextLine(RouteEditMode.None, null, true, labelsShown = false))
+        setPanel(ContextLine.VariantsHint, isLoop = true)
+        rule.onNodeWithText("Toucher une étiquette", substring = true).assertIsDisplayed()
+    }
+
+    // --- Synthèse : la ligne de signal ---
+
+    private fun signal(n: Int) = listOf(DifficultWarning(2, 55, 5, n))
+
+    @Test
+    fun theSynthesisHasOneSignalLineInTheSingularForOnePassage() {
+        setPanel(ContextLine.Hint, warnings = signal(1))
+        rule.onNodeWithText("1 passage difficile").assertIsDisplayed()
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Passage difficile"))[0].assertIsDisplayed()
+    }
+
+    @Test
+    fun theSignalLineCountsThePassagesOfAllTheRetainedTracksInThePlural() {
+        setPanel(ContextLine.Hint, warnings = listOf(DifficultWarning(2, 55, 5, 1), DifficultWarning(3, 116, 4, 2)))
+        rule.onNodeWithText("3 passages difficiles").assertIsDisplayed()
+        assertEquals("une seule ligne de signal", 1, rule.onAllNodesWithTextCount("passage"))
+    }
+
+    @Test
+    fun theSynthesisNoLongerHoldsTheWarningLinesAndWithoutPassagesThereIsNoSignal() {
+        setPanel(ContextLine.Hint, warnings = signal(1))
+        rule.onNodeWithText("Tronçon 2 : 55 m de sentier très difficile (T5)").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun withoutPassagesThereIsNoSignalLine() {
+        assertEquals(0, difficultPassageCount(emptyList()))
+        setPanel(ContextLine.Hint)
+        assertEquals(0, rule.onAllNodesWithTextCount("passage"))
+    }
+
+    @Test
+    fun touchingTheSignalLineOpensTheDetailsStop() {
+        setPanel(ContextLine.Hint, warnings = listOf(DifficultWarning(2, 55, 5, 1)))
+        rule.onNodeWithText("Tronçon 2 : 55 m de sentier très difficile (T5)").assertIsNotDisplayed()
+        rule.onNodeWithText("1 passage difficile").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Tronçon 2 : 55 m de sentier très difficile (T5)").assertIsDisplayed()
+        rule.onNodeWithText("Passages difficiles").assertIsDisplayed()
+    }
+
+    // --- Détails ---
+
+    @Test
+    fun theDetailsStopIsAlwaysActiveEvenWithoutPassages() {
+        setPanel(ContextLine.Hint)
+        rule.onNodeWithText("Détails").assertIsEnabled()
+        rule.onNodeWithText("Aide : choisir un itinéraire").assertIsNotDisplayed()
+        rule.onNodeWithText("Détails").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Aide : choisir un itinéraire").assertIsDisplayed()
+        assertEquals("pas de titre sans passage", 0, rule.onAllNodesWithTextCount("Passages difficiles"))
+    }
+
+    @Test
+    fun theDetailsHoldTheTitleOneLinePerLegWithoutCapAndTheHelpLineLast() {
+        val many = (1..8).map { DifficultWarning(it, 100 * it, 4, 1) }
+        setPanel(ContextLine.Hint, warnings = many)
+        rule.onNodeWithText("Détails").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Passages difficiles").assertIsDisplayed()
+        assertEquals("les huit lignes, sans plafond", 8, rule.onAllNodesWithTextCount("Tronçon "))
+        val lastLine = rule.onNodeWithText("Tronçon 8 : 800 m de sentier difficile (T4)").fetchSemanticsNode().boundsInRoot.top
+        val help = rule.onNodeWithText("Aide : choisir un itinéraire").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("l'aide vient après la dernière ligne", help > lastLine)
+    }
+
+    @Test
+    fun theHelpLineOpensTheHelp() {
+        var opened = 0
+        setPanel(ContextLine.Hint, onOpenHelp = { opened++ })
+        rule.onNodeWithText("Détails").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Aide : choisir un itinéraire").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun oneWarningLineShowsTheLegTheLengthAndTheGradeInTheDetails() {
         setPanel(ContextLine.Hint, warnings = listOf(DifficultWarning(1, 350, 4)))
+        rule.onNodeWithText("Détails").performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Tronçon 1 : 350 m de sentier difficile (T4)").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Passage difficile").assertIsDisplayed()
     }
 
     @Test
-    fun aVeryDifficultGradeAndTwoLegsGiveTwoLines() {
+    fun aVeryDifficultGradeAndTwoLegsGiveTwoLinesInTheDetails() {
         setPanel(ContextLine.Hint, warnings = listOf(DifficultWarning(1, 350, 4), DifficultWarning(3, 1240, 5)))
+        rule.onNodeWithText("Détails").performClick()
+        rule.waitForIdle()
         rule.onNodeWithText("Tronçon 1 : 350 m de sentier difficile (T4)").assertIsDisplayed()
         rule.onNodeWithText("Tronçon 3 : 1", substring = true).assertIsDisplayed()
         val text = rule.onNodeWithText("Tronçon 3 : 1", substring = true).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
@@ -126,6 +218,7 @@ class RouteCreationPanelVariantsTest {
     fun noWarningNoLine() {
         setPanel(ContextLine.Hint)
         assertFalse(rule.onAllNodesWithTextCount("sentier difficile") > 0)
+        assertEquals(0, rule.onAllNodesWithTextCount("passage difficile"))
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextCount(text: String): Int =

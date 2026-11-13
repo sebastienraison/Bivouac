@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -151,13 +152,14 @@ class RouteCreationPanelTest {
     }
 
     @Test
-    fun theDetailsStopIsGreyedAndInert() {
+    fun theDetailsStopIsActiveAndRevealsTheHelpLineBelowTheProfile() {
         setPanel(ContextLine.Hint, panelStats = noElevationStats, profilePoints = twoPoints)
-        rule.onNodeWithText("Détails").assertIsNotEnabled().performClick()
+        rule.onNodeWithText("Détails").assertIsEnabled()
+        rule.onNodeWithText("Aide : choisir un itinéraire").assertIsNotDisplayed()
+        rule.onNodeWithText("Détails").performClick()
         rule.waitForIdle()
-        // Rien n'a bougé : le cran d'ouverture, profil toujours hors de vue.
-        rule.onNodeWithText(profileMessage).assertIsNotDisplayed()
-        rule.onNodeWithText("Appui court", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Aide : choisir un itinéraire").assertIsDisplayed()
+        rule.onNodeWithText(profileMessage).assertIsDisplayed()
     }
 
     @Test

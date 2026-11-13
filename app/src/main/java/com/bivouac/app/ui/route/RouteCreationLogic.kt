@@ -171,7 +171,7 @@ internal sealed interface ContextLine {
     /** Boucle non fermée : l'aide. */
     data object Hint : ContextLine
 
-    /** RIC-258 (lot R2) : l'aide tant que des étiquettes d'autres itinéraires sont affichées (à la place de [Hint]). */
+    /** RIC-258 (lots R2 et R2b) : l'aide tant que des étiquettes d'autres itinéraires sont affichées (à la place de [Hint], et aussi boucle fermée). */
     data object VariantsHint : ContextLine
 
     /** Boucle fermée, sans choix : ni ligne ni séparateur. */
@@ -181,8 +181,9 @@ internal sealed interface ContextLine {
 internal fun contextLine(mode: RouteEditMode, choice: RevecLevelChoice?, isLoop: Boolean, labelsShown: Boolean = false): ContextLine = when {
     mode != RouteEditMode.None -> ContextLine.Mode(mode)
     choice != null -> ContextLine.Choice(choice)
-    // Lot R2 : tant qu'au moins une étiquette est affichée, son aide remplace celle d'aujourd'hui (qui n'existe pas boucle fermée).
-    !isLoop -> if (labelsShown) ContextLine.VariantsHint else ContextLine.Hint
+    // Lot R2b : tant qu'au moins une étiquette est affichée, son aide s'affiche, boucle fermée comprise.
+    labelsShown -> ContextLine.VariantsHint
+    !isLoop -> ContextLine.Hint
     else -> ContextLine.None
 }
 

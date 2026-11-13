@@ -1,6 +1,7 @@
 package com.bivouac.app.ui.route
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -9,15 +10,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddLocation
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenWith
@@ -43,11 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -81,8 +89,10 @@ import kotlin.math.roundToInt
  *
  * RIC-23 (lot P2) : c'est le tiroir à crans partagé (poignée, rangée Synthèse / Profil / Détails,
  * [rememberThreeStopDrawerState]), avec les hauteurs de la Planification
- * ([computePlanificationDrawerHeights], sans table de segments). Il s'ouvre sur Synthèse à chaque
- * ouverture de l'écran (aucun cran mémorisé). « Détails » est grisé et inerte : rien à y montrer.
+ * ([computePlanificationDrawerHeights]). Il s'ouvre sur Synthèse à chaque ouverture de l'écran (aucun cran
+ * mémorisé). Lot R2b : « Détails » est toujours actif : les lignes d'avertissement des passages difficiles
+ * (sans plafond, le contenu défile) puis, toujours, la ligne qui ouvre l'aide ([onOpenHelp]) ; la Synthèse n'a
+ * plus qu'une ligne de signal qui l'ouvre.
  *
  * Cran Synthèse : poignée, ligne de titre (titre, disquette, annuler, croix), sous-titre (nombre de
  * points), données du parcours ([StatsRows], puis la mention « D+ partiel »), séparateur et une seule
@@ -112,22 +122,25 @@ internal fun RouteCreationPanel(
     profilePoints: List<TrackPoint>? = null,
     cursorIndex: Int? = null,
     onCursorDragged: (Int) -> Unit = {},
-    // RIC-258 (lot R2) : l'itinéraire en cours (nommé dans le sous-titre ; null : sous-titre d'avant) et les
-    // lignes d'avertissement des passages difficiles, sous les statistiques.
+    // RIC-258 (lot R2) : l'itinéraire en cours (nommé dans le sous-titre ; null : sous-titre d'avant). Lot R2b :
+    // les lignes d'avertissement des passages difficiles vont dans la vue Détails ; la Synthèse n'en garde que la
+    // ligne de signal ; [onOpenHelp] ouvre l'aide des itinéraires.
     variant: RouteVariant? = null,
     warnings: List<DifficultWarning> = emptyList(),
+    onOpenHelp: () -> Unit = {},
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val fullHeightPx = with(density) { maxHeight.toPx() }
         var measuredSummaryHeightPx by remember { mutableIntStateOf(0) }
         val navigationBarHeightPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-        // Les hauteurs de la Planification, sans table de segments : le cran Détails a la hauteur du
-        // cran Profil (il est de toute façon inerte). Aucun séparateur sous la courbe ici.
+        // Les hauteurs de la Planification : la vue Détails tient la place de la table des segments, mesurée
+        // et bornée par le haut de l'écran (elle défile au-delà). Aucun séparateur sous la courbe ici.
+        var measuredDetailsPx by remember { mutableIntStateOf(0) }
         val heights = computePlanificationDrawerHeights(
             fullHeightPx = fullHeightPx,
             measuredSummaryHeightPx = measuredSummaryHeightPx,
-            measuredSegmentsAdditionPx = 0,
+            measuredSegmentsAdditionPx = measuredDetailsPx,
             navigationBarHeightPx = navigationBarHeightPx,
             statusBarHeightPx = 0f,
             fallbackSummaryHeightPx = with(density) { 150.dp.toPx() },
@@ -145,7 +158,7 @@ internal fun RouteCreationPanel(
         val drawer = rememberThreeStopDrawerState(
             anchors = anchors,
             trackKey = Unit,
-            detailEnabled = false,
+            detailEnabled = true,
             initialStop = DrawerStop.SUMMARY,
         )
 
@@ -173,7 +186,8 @@ internal fun RouteCreationPanel(
                     ThreeStopDrawerHandle(drawer, Modifier.align(Alignment.CenterHorizontally))
                     PanelSummary(
                         title, stats, missingElevationLegs, pointCount, isLoop, save, undoEnabled, context,
-                        onSave, onUndo, onQuit, onCancelMode, onSelectLevel, variant, warnings,
+                        onSave, onUndo, onQuit, onCancelMode, onSelectLevel, variant, difficultPassageCount(warnings),
+                        onOpenDetails = { drawer.animateTo(DrawerStop.DETAIL) },
                     )
                     ThreeStopDrawerStopRow(drawer)
                 }
@@ -197,7 +211,54 @@ internal fun RouteCreationPanel(
                 // Espace de la hauteur de la barre de navigation sous la courbe (comme la Planification) :
                 // les libellés de l'axe restent au-dessus d'une barre opaque à trois boutons.
                 Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                // Lot R2b : la vue Détails, sous le profil, comme la table des segments de la Planification (mesurée,
+                // bornée, défilante, le défilement rend la main au tiroir en butée).
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = with(density) { heights.segmentsMaxHeightPx.toDp() })
+                        .nestedScroll(drawer.nestedScrollConnection)
+                        .verticalScroll(drawer.detailScrollState)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .onGloballyPositioned { measuredDetailsPx = it.size.height },
+                ) {
+                    PanelDetails(warnings, onOpenHelp)
+                }
             }
+        }
+    }
+}
+
+/**
+ * La vue Détails (maquette, écran 5) : s'il y a des passages difficiles, le titre `route_details_difficult_title`
+ * puis une ligne par tronçon (sans plafond) ; toujours, en dernier, la ligne qui ouvre l'aide.
+ */
+@Composable
+internal fun PanelDetails(warnings: List<DifficultWarning>, onOpenHelp: () -> Unit) {
+    Column(modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)) {
+        if (warnings.isNotEmpty()) {
+            Text(
+                stringResource(R.string.route_details_difficult_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            warnings.forEach {
+                DifficultWarningLine(it)
+                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpenHelp)
+                .padding(vertical = 12.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(stringResource(R.string.route_help_open), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -219,7 +280,8 @@ private fun PanelSummary(
     onCancelMode: () -> Unit,
     onSelectLevel: (RevecLevel) -> Unit,
     variant: RouteVariant?,
-    warnings: List<DifficultWarning>,
+    difficultCount: Int,
+    onOpenDetails: () -> Unit,
 ) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -258,7 +320,7 @@ private fun PanelSummary(
             )
             Spacer(Modifier.height(4.dp))
             StatsRows(stats)
-            warnings.forEach { DifficultWarningLine(it) }
+            if (difficultCount > 0) DifficultSignalLine(difficultCount, onOpenDetails)
             if (missingElevationLegs > 0) {
                 Text(
                     pluralStringResource(R.plurals.route_create_elevation_partial, missingElevationLegs, missingElevationLegs),
@@ -331,7 +393,42 @@ internal fun boldPart(text: String, part: String): AnnotatedString = buildAnnota
     }
 }
 
-/** Une ligne d'avertissement (maquette, écran 4) : l'icône d'alerte et le texte, en orange (celui du D+). */
+/**
+ * La ligne de signal de la Synthèse (maquette, écran 4) : l'icône d'alerte, le nombre de passages difficiles des
+ * tracés retenus (au pluriel) en orange et un chevron en fin de ligne ; la toucher ouvre la vue Détails.
+ */
+@Composable
+private fun DifficultSignalLine(count: Int, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(top = 4.dp, bottom = 2.dp),
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = stringResource(R.string.route_difficult_marker_description),
+            tint = GainIconColor,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            pluralStringResource(R.plurals.route_difficult_signal, count, count),
+            style = MaterialTheme.typography.bodySmall,
+            color = GainIconColor,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Une ligne d'avertissement par tronçon (vue Détails, maquette, écran 5) : l'icône d'alerte et le texte, en orange (celui du D+). */
 @Composable
 private fun DifficultWarningLine(warning: DifficultWarning) {
     val context = LocalContext.current

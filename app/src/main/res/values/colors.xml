@@ -25,7 +25,6 @@
     <color name="route_variant_marked">#43A047</color>
     <color name="route_variant_avoid_roads">#9E9D24</color>
     <color name="route_variant_shortest">#00ACC1</color>
-    <color name="route_variant_line">#991976D2</color>
     <color name="route_variant_line_outline">#59FFFFFF</color>
     <!-- Étiquette : fond blanc presque opaque et texte sombre, sur fond clair comme sur satellite, en
          thème clair comme sombre. -->

@@ -92,7 +92,7 @@ class VariantOptionsTest {
     @Test
     fun aLegWithTwoPassagesGivesOneLineWithTheCumulatedLengthAndTheHighestGrade() {
         val d = draft(leg(1, listOf(DifficultPassage(0, 2, 4, 120.4), DifficultPassage(3, 5, 5, 230.4))))
-        assertEquals(listOf(DifficultWarning(1, 351, 5)), difficultWarnings(d))
+        assertEquals(listOf(DifficultWarning(1, 351, 5, passages = 2)), difficultWarnings(d))
     }
 
     @Test

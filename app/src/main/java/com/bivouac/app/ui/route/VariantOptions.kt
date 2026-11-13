@@ -62,8 +62,15 @@ internal fun variantOptions(others: LegOthers): List<VariantOption> {
     }
 }
 
-/** Une ligne d'avertissement du panneau : le tronçon [legNumber] (à partir de 1), la longueur cumulée de ses passages difficiles et la cote la plus haute. */
-internal data class DifficultWarning(val legNumber: Int, val meters: Int, val sac: Int)
+/**
+ * Une ligne d'avertissement du panneau (vue Détails) : le tronçon [legNumber] (à partir de 1), la longueur cumulée
+ * de ses passages difficiles, la cote la plus haute et le nombre de passages ([passages], que la ligne de signal
+ * de la Synthèse additionne).
+ */
+internal data class DifficultWarning(val legNumber: Int, val meters: Int, val sac: Int, val passages: Int = 1)
+
+/** Le nombre de passages difficiles des tracés retenus, tous tronçons confondus : de quoi la ligne de signal de la Synthèse. */
+internal fun difficultPassageCount(warnings: List<DifficultWarning>): Int = warnings.sumOf { it.passages }
 
 /**
  * Une ligne par tronçon calculé dont le tracé retenu contient au moins un passage difficile, dans
@@ -75,6 +82,6 @@ internal fun difficultWarnings(draft: RouteDraft): List<DifficultWarning> = draf
     if (passages.isEmpty()) {
         null
     } else {
-        DifficultWarning(index + 1, passages.sumOf { it.lengthMeters }.roundToInt(), passages.maxOf { it.sac })
+        DifficultWarning(index + 1, passages.sumOf { it.lengthMeters }.roundToInt(), passages.maxOf { it.sac }, passages.size)
     }
 }

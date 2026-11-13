@@ -345,6 +345,12 @@ fun RouteCreationScreen(
     }
     val difficultMarkers = remember(draft) { difficultMarkerPoints(draft) }
 
+    // Lot R2b : l'aide s'ouvre d'elle-même à la première apparition d'étiquettes (une fois par création, tant que
+    // « Ne plus afficher » n'a jamais été touché) ; elle s'ouvre toujours depuis la vue Détails.
+    var showHelp by rememberSaveable { mutableStateOf(false) }
+    val labelsShown = variantLabels.isNotEmpty()
+    LaunchedEffect(labelsShown) { if (viewModel.claimAutoHelp(labelsShown)) showHelp = true }
+
     val highlightedLeg = when {
         mode is RouteEditMode.Insert -> (mode as RouteEditMode.Insert).legIndex
         menu is RouteMenu.Leg -> (menu as RouteMenu.Leg).legIndex
@@ -425,6 +431,7 @@ fun RouteCreationScreen(
             onCursorDragged = profileCursor::place,
             variant = state.currentVariant,
             warnings = difficultWarnings(draft),
+            onOpenHelp = { showHelp = true },
         )
     }
 
@@ -458,6 +465,18 @@ fun RouteCreationScreen(
 
     operationRefusal?.let { message ->
         OperationRefusalDialog(message = message, onDismiss = { operationRefusal = null })
+        return
+    }
+
+    if (showHelp) {
+        RouteHelpDialog(
+            proposalsDisabled = !state.proposalLevel.showsLabels,
+            onDismiss = { showHelp = false },
+            onDontShowAgain = {
+                showHelp = false
+                viewModel.setHelpHidden()
+            },
+        )
         return
     }
 
