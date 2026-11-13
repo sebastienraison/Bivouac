@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v36.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v37.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v36.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v37.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -798,8 +798,8 @@
     <string name="settings_route_marked_low">Low</string>
     <string name="settings_route_marked_medium">Medium</string>
     <string name="settings_route_marked_high">High</string>
-    <string name="settings_route_proposals_label">Suggested routes</string>
-    <string name="settings_route_proposals_description">How different another route must be to be suggested next to the solid line.</string>
+    <string name="settings_route_proposals_label">Alternative routes</string>
+    <string name="settings_route_proposals_description">How different an alternative route must be to show next to the solid line.</string>
     <string name="settings_route_proposals_few">Few</string>
     <string name="settings_route_proposals_normal">Normal</string>
     <string name="settings_route_proposals_many">Many</string>
@@ -818,11 +818,11 @@
     <string name="route_details_difficult_title">Difficult passages</string>
     <string name="route_help_open">Help: choosing a route</string>
     <string name="route_help_title">Choosing a route</string>
-    <string name="route_help_disabled">Suggestions are turned off in Settings: long-press a section to change route.</string>
+    <string name="route_help_disabled">Alternative routes are turned off in Settings: long-press a section to change route.</string>
     <string name="route_help_intro">Each section follows the current route as a solid line. Other routes worth a look appear faded:</string>
     <string name="route_help_labels">Their label shows in bold what you gain, then what it costs:</string>
     <string name="route_help_actions">Tap a label to take that route. Long-press a section to see all four. A warning icon marks a difficult passage (T4 and above).</string>
-    <string name="route_help_settings">Settings, Route creation: default route, or no suggestions.</string>
+    <string name="route_help_settings">Settings, Route creation: default route, or no alternative routes.</string>
     <string name="route_help_dont_show">Don\'t show again</string>
 
     <!-- Réglages (RIC-23, lot R2b : itinéraires) -->

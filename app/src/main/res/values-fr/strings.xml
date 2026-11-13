@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v36.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v37.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v36.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v37.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -837,10 +837,10 @@
     <string name="settings_route_marked_low">Faible</string>
     <string name="settings_route_marked_medium">Moyenne</string>
     <string name="settings_route_marked_high">Forte</string>
-    <string name="settings_route_proposals_label">Itinéraires proposés</string>
-    <string name="settings_route_proposals_description">À partir de quel écart un autre itinéraire est proposé à côté de celui en trait plein.</string>
+    <string name="settings_route_proposals_label">Itinéraires alternatifs</string>
+    <string name="settings_route_proposals_description">À partir de quel écart un itinéraire alternatif s\'affiche à côté de celui en trait plein.</string>
     <string name="settings_route_proposals_few">Peu</string>
-    <string name="settings_route_proposals_normal">Normalement</string>
+    <string name="settings_route_proposals_normal">Normal</string>
     <string name="settings_route_proposals_many">Beaucoup</string>
 
     <!-- Création de parcours (RIC-23, lot R2b : couleurs, avantage et inconvénient) -->
@@ -858,11 +858,11 @@
     <string name="route_details_difficult_title">Passages difficiles</string>
     <string name="route_help_open">Aide : choisir un itinéraire</string>
     <string name="route_help_title">Choisir un itinéraire</string>
-    <string name="route_help_disabled">Les propositions sont désactivées dans les Réglages : appui long sur un tronçon pour changer d\'itinéraire.</string>
+    <string name="route_help_disabled">Les itinéraires alternatifs sont désactivés dans les Réglages : appui long sur un tronçon pour changer d\'itinéraire.</string>
     <string name="route_help_intro">Chaque tronçon suit l\'itinéraire en cours, en trait plein. Les autres itinéraires qui en valent la peine apparaissent estompés :</string>
     <string name="route_help_labels">Leur étiquette dit en gras ce qu\'on y gagne, puis ce que ça coûte :</string>
     <string name="route_help_actions">Toucher une étiquette pour prendre cet itinéraire. Appui long sur un tronçon pour revoir les quatre. Une icône d\'alerte signale un passage difficile (T4 et plus).</string>
-    <string name="route_help_settings">Réglages, Création de parcours : itinéraire par défaut, ou aucune proposition.</string>
+    <string name="route_help_settings">Réglages, Création de parcours : itinéraire par défaut, ou aucun itinéraire alternatif.</string>
     <string name="route_help_dont_show">Ne plus afficher</string>
 
     <!-- Réglages (RIC-23, lot R2b : itinéraires) -->
