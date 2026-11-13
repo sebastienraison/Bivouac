@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v34.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v35.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v34.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v35.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -768,4 +768,40 @@
 
     <!-- Planification (RIC-23, lot Q : inverser le parcours) -->
     <string name="planification_menu_reverse">Reverse the route</string>
+
+    <!-- Création de parcours (RIC-23, lot R2 : itinéraires) -->
+    <string name="route_variant_classic">Classic</string>
+    <string name="route_variant_marked">Prefer marked trails</string>
+    <string name="route_variant_avoid_roads">Avoid roads</string>
+    <string name="route_variant_shortest">Shortest</string>
+    <string name="route_create_stats_with_variant">%1$s · routing: %2$s</string>
+    <string name="route_create_hint_variants">Tap a label to take that route. Any other action keeps the solid line.</string>
+    <string name="route_variant_label">%1$s · %2$s km</string>
+    <string name="route_variant_less_road">%1$s km less road</string>
+    <string name="route_variant_more_road">%1$s km more road</string>
+    <string name="route_variant_more_marked">%1$s km more marked trail</string>
+    <string name="route_variant_less_marked">%1$s km less marked trail</string>
+    <string name="route_variant_via_difficult">via a %1$s</string>
+    <string name="route_difficult_trail">difficult trail (T%1$d)</string>
+    <string name="route_very_difficult_trail">very difficult trail (T%1$d)</string>
+    <string name="route_difficult_warning">Section %1$d: %2$s m of %3$s</string>
+    <string name="route_difficult_marker_description">Difficult passage</string>
+    <string name="route_variant_take_description">Take the %1$s route</string>
+    <string name="route_variant_option_detail">%1$s · %2$s</string>
+    <string name="route_variant_same_track">same track as \"%1$s\"</string>
+    <string name="route_variant_computing">Computing</string>
+    <string name="route_variant_unavailable">Not available for this section</string>
+
+    <!-- Réglages (RIC-23, lot R2 : itinéraires) -->
+    <string name="settings_route_section_title">Route creation</string>
+    <string name="settings_route_marked_label">Preference for marked trails</string>
+    <string name="settings_route_marked_description">How far the \"Prefer marked trails\" route strays from the most direct way to stay on a marked trail.</string>
+    <string name="settings_route_marked_low">Low</string>
+    <string name="settings_route_marked_medium">Medium</string>
+    <string name="settings_route_marked_high">High</string>
+    <string name="settings_route_proposals_label">Suggested routes</string>
+    <string name="settings_route_proposals_description">How different another route must be to be suggested next to the solid line.</string>
+    <string name="settings_route_proposals_few">Few</string>
+    <string name="settings_route_proposals_normal">Normal</string>
+    <string name="settings_route_proposals_many">Many</string>
 </resources>
