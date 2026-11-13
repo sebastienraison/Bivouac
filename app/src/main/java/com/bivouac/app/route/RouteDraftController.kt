@@ -58,6 +58,9 @@ class RouteDraftController(
     private val engine: RoutingEngine,
     private val scope: CoroutineScope,
     private val straightLegs: StraightLegBuilder = StraightLegBuilder.WITHOUT_MODEL,
+    // Lot R2b : « Itinéraire par défaut », relu quand un brouillon COMMENCE (premier point d'un brouillon
+    // vide, [load]) : il devient le mode en cours. Jamais pour un brouillon ouvert, jamais pour [restore].
+    private val defaultVariant: () -> RouteVariant = { RouteVariantDefaults.DEFAULT_VARIANT },
     // Lot R2 : relu au départ de CHAQUE appel au service (pas figé à la construction) : un changement du
     // réglage vaut pour tout calcul qui commence après lui, jamais pour ceux déjà partis ni déjà rendus.
     private val markedLevel: () -> MarkedLevel = { RouteVariantDefaults.MARKED_LEVEL },
@@ -93,7 +96,7 @@ class RouteDraftController(
         if (d.isLoop) return false
         commit(
             if (d.points.isEmpty()) {
-                d.copy(points = listOf(point), legs = emptyList())
+                d.copy(points = listOf(point), legs = emptyList(), currentVariant = defaultVariant())
             } else {
                 d.copy(points = d.points + point, legs = d.legs + newLeg(LegMode.TRAILS, d.currentVariant))
             },
@@ -278,15 +281,19 @@ class RouteDraftController(
      * RIC-23 (lot C) : remplace tout par [draft], le brouillon d'un parcours enregistré
      * ([RouteDraft.fromHikeTrack]) : tronçons gardés calculés sous des ids neufs, pile d'annulation
      * vide, aucun calcul lancé (ceux en vol sont annulés), aucun autre itinéraire (lot R1b : à la
-     * demande), mode en cours Classique, aucun tronçon proposé. Refusé (false, rien ne change) si un
-     * tronçon de [draft] n'est pas calculé.
+     * demande), mode en cours [startVariant] (lot R2b : le réglage « Itinéraire par défaut »), aucun
+     * tronçon proposé. Refusé (false, rien ne change) si un tronçon de [draft] n'est pas calculé.
      */
-    fun load(draft: RouteDraft): Boolean {
+    fun load(draft: RouteDraft, startVariant: RouteVariant = defaultVariant()): Boolean {
         if (!draft.isComplete) return false
         history.clear()
         _canUndo.value = false
         ownRequests.clear()
-        _draft.value = RouteDraft(draft.points, draft.legs.map { RouteLeg(nextLegId++, it.mode, it.state, wanted = it.variant) })
+        _draft.value = RouteDraft(
+            draft.points,
+            draft.legs.map { RouteLeg(nextLegId++, it.mode, it.state, wanted = it.variant) },
+            startVariant,
+        )
         syncJobs()
         return true
     }

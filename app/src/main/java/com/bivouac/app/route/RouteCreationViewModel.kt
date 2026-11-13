@@ -183,7 +183,24 @@ class RouteCreationViewModel internal constructor(
     internal val proposalLevel: StateFlow<ProposalLevel> = settings.routeProposalLevel
         .stateIn(viewModelScope, SharingStarted.Eagerly, RouteVariantDefaults.PROPOSAL_LEVEL)
 
-    private val controller = RouteDraftController(engine, viewModelScope, straightLegs) { routeMarkedLevel.value }
+    /**
+     * Lot R2b : « Itinéraire par défaut », même principe (lecture non bloquante). Relu quand un brouillon
+     * commence (premier point, chargement d'un parcours) ; jamais pour une restauration.
+     */
+    internal val defaultVariantSetting: StateFlow<RouteVariant> = settings.routeDefaultVariant
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RouteVariantDefaults.DEFAULT_VARIANT)
+
+    /** Lot R2b : « Ne plus afficher » de l'aide des itinéraires a été touché (préférence persistée). */
+    internal val helpHidden: StateFlow<Boolean> = settings.routeHelpHidden
+        .stateIn(viewModelScope, SharingStarted.Eagerly, RouteVariantDefaults.HELP_HIDDEN)
+
+    private val controller = RouteDraftController(
+        engine,
+        viewModelScope,
+        straightLegs,
+        markedLevel = { routeMarkedLevel.value },
+        defaultVariant = { defaultVariantSetting.value },
+    )
 
     val activeCalibration: StateFlow<SpeedCalibration> = settings.effectiveCalibration
         .stateIn(viewModelScope, SharingStarted.Eagerly, SpeedCalibration.DEFAULT)
@@ -344,7 +361,7 @@ class RouteCreationViewModel internal constructor(
             return
         }
         if (!alreadyRestored) {
-            if (!controller.load(fromFile)) {
+            if (!controller.load(fromFile, defaultVariantSetting.value)) {
                 _editUnavailable.value = true
                 return
             }
@@ -352,6 +369,23 @@ class RouteCreationViewModel internal constructor(
         }
         // Après le brouillon : jamais un état « entrée lue » devant un brouillon encore vide.
         editBase.value = EditBase(entry, fromFile.skeleton())
+    }
+
+    /**
+     * Lot R2b : vrai UNE fois par création, la première fois que des étiquettes sont affichées
+     * ([labelsShown]) tant que « Ne plus afficher » n'a jamais été touché : l'aide s'ouvre alors d'elle-même.
+     * Le drapeau est dans le [SavedStateHandle] (il survit à la rotation et à la mort du processus) ;
+     * « Aucun » n'affiche pas d'étiquette, donc ne passe jamais ici avec [labelsShown] vrai.
+     */
+    fun claimAutoHelp(labelsShown: Boolean): Boolean {
+        if (!labelsShown || helpHidden.value || savedStateHandle.get<Boolean>(KEY_HELP_SHOWN) == true) return false
+        savedStateHandle[KEY_HELP_SHOWN] = true
+        return true
+    }
+
+    /** Lot R2b : « Ne plus afficher » : retient le choix dans les préférences. */
+    fun setHelpHidden() {
+        viewModelScope.launch { settings.setRouteHelpHidden(true) }
     }
 
     fun refreshEngine() {
@@ -428,6 +462,7 @@ class RouteCreationViewModel internal constructor(
         private const val KEY_SKELETON = "route_draft_skeleton"
         private const val KEY_EDIT_LOADED = "route_edit_loaded"
         private const val KEY_REVEC_BASELINE = "route_revec_baseline"
+        private const val KEY_HELP_SHOWN = "route_help_shown"
 
         /** Argument de navigation optionnel : l'id de l'entrée de la banque à rééditer. */
         const val ARG_BANKED_ID = "bankedId"

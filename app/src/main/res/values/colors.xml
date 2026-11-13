@@ -18,10 +18,15 @@
     <!-- RIC-23 (lot G2, recette du 09/11) : trace d'origine sous un parcours revectorisé. Orange pâle à 60 %,
          distinct du gris des tronçons en échec, du fond de carte et de l'orange saturé des bivouacs. -->
     <color name="route_origin_track">#99FFB74D</color>
-    <!-- RIC-258 (lot R2) : itinéraires par tronçon. Tracé estompé : le bleu du tracé plein à 60 %, liseré blanc
-         à 50 %, lisibles sur les trois fonds de carte (la carte ne suit pas le thème de l'app). -->
+    <!-- RIC-258 (lot R2b) : une couleur par itinéraire (maquette du 13/11, palette B). Plein pour le tracé retenu
+         et la pastille des étiquettes ; le tracé non retenu en prend 38 % d'opacité (VariantColors.kt), avec un
+         liseré blanc léger. La carte ne suit pas le thème de l'app : ces couleurs non plus. -->
+    <color name="route_variant_classic">#1976D2</color>
+    <color name="route_variant_marked">#43A047</color>
+    <color name="route_variant_avoid_roads">#9E9D24</color>
+    <color name="route_variant_shortest">#00ACC1</color>
     <color name="route_variant_line">#991976D2</color>
-    <color name="route_variant_line_outline">#80FFFFFF</color>
+    <color name="route_variant_line_outline">#59FFFFFF</color>
     <!-- Étiquette : fond blanc presque opaque et texte sombre, sur fond clair comme sur satellite, en
          thème clair comme sombre. -->
     <color name="route_variant_label_fill">#F2FFFFFF</color>

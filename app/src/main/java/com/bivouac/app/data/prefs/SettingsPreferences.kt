@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.bivouac.app.data.gpx.SpeedCalibration
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.photo.PhotoStorageMode
 import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.ProposalLevel
@@ -54,6 +55,8 @@ class SettingsPreferences(private val context: Context) {
         val CALIBRATION_STATS_VERSION = intPreferencesKey("calibration_stats_version")
         val ROUTE_MARKED_LEVEL = stringPreferencesKey("route_marked_level")
         val ROUTE_PROPOSAL_LEVEL = stringPreferencesKey("route_proposal_level")
+        val ROUTE_DEFAULT_VARIANT = stringPreferencesKey("route_default_variant")
+        val ROUTE_HELP_HIDDEN = booleanPreferencesKey("route_help_hidden")
     }
 
     // RIC-115 : contrairement à AUTO_PAUSE/SELECTION_PAUSE (repli sur SpeedCalibration.DEFAULT.
@@ -173,6 +176,29 @@ class SettingsPreferences(private val context: Context) {
     val routeProposalLevel: Flow<ProposalLevel> = context.settingsDataStore.data.map { prefs ->
         prefs[Keys.ROUTE_PROPOSAL_LEVEL]?.let { name -> runCatching { ProposalLevel.valueOf(name) }.getOrNull() }
             ?: RouteVariantDefaults.PROPOSAL_LEVEL
+    }
+
+    /**
+     * Lot R2b : « Itinéraire par défaut », le mode en cours de tout brouillon qui commence. Lecture non
+     * bloquante (Flow) ; une valeur illisible (sauvegarde d'une version future) compte comme le défaut,
+     * [RouteVariantDefaults.DEFAULT_VARIANT].
+     */
+    val routeDefaultVariant: Flow<RouteVariant> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_DEFAULT_VARIANT]?.let { name -> runCatching { RouteVariant.valueOf(name) }.getOrNull() }
+            ?: RouteVariantDefaults.DEFAULT_VARIANT
+    }
+
+    /** Lot R2b : « Ne plus afficher » de l'aide des itinéraires a été touché ; faux tant que rien n'est écrit. */
+    val routeHelpHidden: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_HELP_HIDDEN] ?: RouteVariantDefaults.HELP_HIDDEN
+    }
+
+    suspend fun setRouteDefaultVariant(variant: RouteVariant) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_DEFAULT_VARIANT] = variant.name }
+    }
+
+    suspend fun setRouteHelpHidden(hidden: Boolean) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_HELP_HIDDEN] = hidden }
     }
 
     suspend fun setRouteMarkedLevel(level: MarkedLevel) {

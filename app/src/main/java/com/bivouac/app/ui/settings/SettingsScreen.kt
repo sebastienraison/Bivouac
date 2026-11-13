@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -54,6 +57,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -74,8 +78,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,6 +97,7 @@ import com.bivouac.app.data.gpx.SpeedCalibrationCalculator
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.photo.PhotoLibraryPermission
 import com.bivouac.app.data.photo.PhotoStorageMode
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.prefs.SpeedCalibrationMode
 import com.bivouac.app.settings.RestoreOutcome
 import com.bivouac.app.settings.SettingsViewModel
@@ -103,6 +110,8 @@ import com.bivouac.app.ui.nav.AppScreenHeader
 import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.ProposalLevel
 import com.bivouac.app.ui.nav.AppSection
+import com.bivouac.app.ui.route.colorRes
+import com.bivouac.app.ui.route.nameRes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -139,6 +148,7 @@ fun SettingsScreen(
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
     val routeMarkedLevel by viewModel.routeMarkedLevel.collectAsStateWithLifecycle()
     val routeProposalLevel by viewModel.routeProposalLevel.collectAsStateWithLifecycle()
+    val routeDefaultVariant by viewModel.routeDefaultVariant.collectAsStateWithLifecycle()
     val photosEnabled by viewModel.photosEnabled.collectAsStateWithLifecycle()
     val photoStorageMode by viewModel.photoStorageMode.collectAsStateWithLifecycle()
     val photoStorage by viewModel.photoStorage.collectAsStateWithLifecycle()
@@ -278,6 +288,8 @@ fun SettingsScreen(
                 onToggle = viewModel::setNonFreeFeaturesDisabled,
             )
             RouteCreationSection(
+                defaultVariant = routeDefaultVariant,
+                onDefaultVariantSelected = viewModel::setRouteDefaultVariant,
                 markedLevel = routeMarkedLevel,
                 onMarkedLevelSelected = viewModel::setRouteMarkedLevel,
                 proposalLevel = routeProposalLevel,
@@ -1111,13 +1123,17 @@ private fun NonFreeFeaturesSection(disabled: Boolean, onToggle: (Boolean) -> Uni
 }
 
 /**
- * RIC-258 (lot R2) : la section « Création de parcours », deux sélecteurs à trois boutons construits
- * comme celui du calcul de vitesse. « Préférence pour le balisé » vaut pour chaque calcul d'itinéraire
- * qui commence après le changement (les itinéraires déjà calculés ne sont pas recalculés) ;
- * « Itinéraires proposés » s'applique aussitôt aux étiquettes, même pendant une création ouverte.
+ * RIC-258 (lots R2 et R2b) : la section « Création de parcours ». Dans l'ordre : « Itinéraire par défaut »
+ * (une liste à boutons radio des quatre itinéraires, chacun avec le trait de sa couleur : le mode en
+ * cours de tout brouillon qui commence, sans effet sur une création ouverte), « Préférence pour le
+ * balisé » (vaut pour chaque calcul d'itinéraire qui commence après le changement ; les itinéraires déjà
+ * calculés ne sont pas recalculés) et « Itinéraires proposés » (quatre boutons, dont « Aucun » : ni tracé
+ * estompé ni étiquette ; s'applique aussitôt, même pendant une création ouverte).
  */
 @Composable
 internal fun RouteCreationSection(
+    defaultVariant: RouteVariant,
+    onDefaultVariantSelected: (RouteVariant) -> Unit,
     markedLevel: MarkedLevel,
     onMarkedLevelSelected: (MarkedLevel) -> Unit,
     proposalLevel: ProposalLevel,
@@ -1125,11 +1141,21 @@ internal fun RouteCreationSection(
 ) {
     SettingsSection(label = stringResource(R.string.settings_route_section_title)) {
         SettingsRow(
+            icon = Icons.Default.AltRoute,
+            title = stringResource(R.string.settings_route_default_label),
+            subtitle = stringResource(R.string.settings_route_default_description),
+        )
+        Column(modifier = Modifier.selectableGroup().padding(horizontal = 12.dp)) {
+            RouteVariant.entries.forEach { variant ->
+                DefaultVariantRow(variant, selected = variant == defaultVariant, onSelect = { onDefaultVariantSelected(variant) })
+            }
+        }
+        SettingsRow(
             icon = Icons.Default.Route,
             title = stringResource(R.string.settings_route_marked_label),
             subtitle = stringResource(R.string.settings_route_marked_description),
         )
-        ThreeLevelSelector(
+        LevelSelector(
             levels = MarkedLevel.entries,
             selected = markedLevel,
             onSelect = onMarkedLevelSelected,
@@ -1140,7 +1166,7 @@ internal fun RouteCreationSection(
             title = stringResource(R.string.settings_route_proposals_label),
             subtitle = stringResource(R.string.settings_route_proposals_description),
         )
-        ThreeLevelSelector(
+        LevelSelector(
             levels = ProposalLevel.entries,
             selected = proposalLevel,
             onSelect = onProposalLevelSelected,
@@ -1150,9 +1176,30 @@ internal fun RouteCreationSection(
     }
 }
 
+/** Une ligne de la liste « Itinéraire par défaut » : bouton radio, trait de la couleur de l'itinéraire, nom. */
+@Composable
+private fun DefaultVariantRow(variant: RouteVariant, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Box(
+            modifier = Modifier
+                .size(width = 24.dp, height = 4.dp)
+                .background(colorResource(variant.colorRes()), RoundedCornerShape(2.dp)),
+        )
+        Text(stringResource(variant.nameRes()), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> ThreeLevelSelector(
+private fun <T> LevelSelector(
     levels: List<T>,
     selected: T,
     onSelect: (T) -> Unit,
@@ -1180,6 +1227,7 @@ internal fun MarkedLevel.labelRes(): Int = when (this) {
 
 @StringRes
 internal fun ProposalLevel.labelRes(): Int = when (this) {
+    ProposalLevel.NONE -> R.string.settings_route_proposals_none
     ProposalLevel.FEW -> R.string.settings_route_proposals_few
     ProposalLevel.NORMAL -> R.string.settings_route_proposals_normal
     ProposalLevel.MANY -> R.string.settings_route_proposals_many

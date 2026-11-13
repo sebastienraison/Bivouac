@@ -21,6 +21,7 @@ import com.bivouac.app.data.photo.PhotoStoragePolicy
 import com.bivouac.app.data.prefs.SettingsPreferences
 import com.bivouac.app.data.prefs.SpeedCalibrationMode
 import com.bivouac.app.data.storage.AppStorageUsageCalculator
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.route.MarkedLevel
 import com.bivouac.app.route.ProposalLevel
 import com.bivouac.app.route.RouteVariantDefaults
@@ -73,6 +74,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     val routeProposalLevel: StateFlow<ProposalLevel> = settingsPreferences.routeProposalLevel
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteVariantDefaults.PROPOSAL_LEVEL)
+
+    // Lot R2b : « Itinéraire par défaut » des nouveaux brouillons.
+    val routeDefaultVariant: StateFlow<RouteVariant> = settingsPreferences.routeDefaultVariant
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteVariantDefaults.DEFAULT_VARIANT)
 
     // RIC-152 : activée par défaut, y compris comme valeur initiale du StateFlow : un faux
     // "désactivé" le temps de la première lecture du DataStore ferait clignoter tout le bandeau
@@ -264,6 +269,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setRouteMarkedLevel(level: MarkedLevel) {
         viewModelScope.launch { settingsPreferences.setRouteMarkedLevel(level) }
+    }
+
+    fun setRouteDefaultVariant(variant: RouteVariant) {
+        viewModelScope.launch { settingsPreferences.setRouteDefaultVariant(variant) }
     }
 
     fun setRouteProposalLevel(level: ProposalLevel) {
