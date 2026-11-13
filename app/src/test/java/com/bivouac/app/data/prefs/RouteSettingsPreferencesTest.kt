@@ -54,7 +54,7 @@ class RouteSettingsPreferencesTest {
         assertEquals(RouteVariantDefaults.MARKED_LEVEL, prefs.routeMarkedLevel.first())
         assertEquals(ProposalLevel.NORMAL, prefs.routeProposalLevel.first())
         assertEquals(RouteVariantDefaults.PROPOSAL_LEVEL, prefs.routeProposalLevel.first())
-        assertEquals("Aucun, Peu, Normalement, Beaucoup", listOf(ProposalLevel.NONE, ProposalLevel.FEW, ProposalLevel.NORMAL, ProposalLevel.MANY), ProposalLevel.entries)
+        assertEquals("Aucun, Peu, Normal, Beaucoup", listOf(ProposalLevel.NONE, ProposalLevel.FEW, ProposalLevel.NORMAL, ProposalLevel.MANY), ProposalLevel.entries)
         assertEquals(listOf(10, 5), listOf(ProposalLevel.NORMAL, ProposalLevel.MANY).map { it.thresholdPercent })
         assertEquals(listOf(false, true, true, true), ProposalLevel.entries.map { it.showsLabels })
         assertEquals(RouteVariant.CLASSIC, prefs.routeDefaultVariant.first())

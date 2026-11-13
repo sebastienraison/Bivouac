@@ -110,7 +110,7 @@ class RouteCreationViewModelSettingsTest {
         val calls = engine.calls.size
 
         assertEquals(ProposalLevel.NORMAL, vm.state.value.proposalLevel)
-        assertTrue("12 % : proposé à Normalement (10 %)", shortestProposed())
+        assertTrue("12 % : proposé à Normal (10 %)", shortestProposed())
 
         runBlocking { prefs.setRouteProposalLevel(ProposalLevel.FEW) }
         await { vm.state.value.proposalLevel == ProposalLevel.FEW }

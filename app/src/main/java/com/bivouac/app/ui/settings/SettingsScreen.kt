@@ -82,6 +82,8 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -1126,8 +1128,8 @@ private fun NonFreeFeaturesSection(disabled: Boolean, onToggle: (Boolean) -> Uni
  * RIC-258 (lots R2 et R2b) : la section « Création de parcours ». Dans l'ordre : « Itinéraire par défaut »
  * (une liste à boutons radio des quatre itinéraires, chacun avec le trait de sa couleur : le mode en
  * cours de tout brouillon qui commence, sans effet sur une création ouverte), « Préférence pour le
- * balisé » (vaut pour chaque calcul d'itinéraire qui commence après le changement ; les itinéraires déjà
- * calculés ne sont pas recalculés) et « Itinéraires proposés » (quatre boutons, dont « Aucun » : ni tracé
+ * balisé » (un curseur à trois crans ; vaut pour chaque calcul d'itinéraire qui commence après le changement ; les itinéraires déjà
+ * calculés ne sont pas recalculés) et « Itinéraires alternatifs » (un curseur à quatre crans, dont « Aucun » : ni tracé
  * estompé ni étiquette ; s'applique aussitôt, même pendant une création ouverte).
  */
 @Composable
@@ -1155,7 +1157,7 @@ internal fun RouteCreationSection(
             title = stringResource(R.string.settings_route_marked_label),
             subtitle = stringResource(R.string.settings_route_marked_description),
         )
-        LevelSelector(
+        LevelSlider(
             levels = MarkedLevel.entries,
             selected = markedLevel,
             onSelect = onMarkedLevelSelected,
@@ -1166,7 +1168,7 @@ internal fun RouteCreationSection(
             title = stringResource(R.string.settings_route_proposals_label),
             subtitle = stringResource(R.string.settings_route_proposals_description),
         )
-        LevelSelector(
+        LevelSlider(
             levels = ProposalLevel.entries,
             selected = proposalLevel,
             onSelect = onProposalLevelSelected,
@@ -1197,22 +1199,54 @@ private fun DefaultVariantRow(variant: RouteVariant, selected: Boolean, onSelect
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * RIC-23 (lot R2c) : un curseur à crans pour un réglage à niveaux nommés. Il ne s'arrête que sur ses crans ;
+ * le niveau choisi s'écrit au-dessus, à droite, en couleur d'accent ; le premier et le dernier niveau
+ * nomment les deux bouts, dessous, comme le curseur de la pause. Comme lui, la valeur est enregistrée à
+ * chaque cran franchi (et non au lâcher), et le lecteur d'écran annonce le libellé du niveau, pas un nombre.
+ */
 @Composable
-private fun <T> LevelSelector(
+private fun <T> LevelSlider(
     levels: List<T>,
     selected: T,
     onSelect: (T) -> Unit,
     labelRes: (T) -> Int,
     modifier: Modifier = Modifier,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        levels.forEachIndexed { index, level ->
-            SegmentedButton(
-                selected = level == selected,
-                onClick = { onSelect(level) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = levels.size),
-                label = { Text(stringResource(labelRes(level))) },
+    val selectedLabel = stringResource(labelRes(selected))
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text(
+                selectedLabel,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = levels.indexOf(selected).toFloat(),
+            onValueChange = { raw ->
+                val level = levels[raw.roundToInt().coerceIn(0, levels.lastIndex)]
+                if (level != selected) onSelect(level)
+            },
+            valueRange = 0f..levels.lastIndex.toFloat(),
+            steps = levels.size - 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { stateDescription = selectedLabel },
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                stringResource(labelRes(levels.first())),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                stringResource(labelRes(levels.last())),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
             )
         }
     }

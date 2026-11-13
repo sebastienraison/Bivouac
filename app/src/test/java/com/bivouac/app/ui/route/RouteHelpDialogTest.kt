@@ -51,14 +51,14 @@ class RouteHelpDialogTest {
     @Test
     fun withoutTheDisabledLineWhenSuggestionsAreOn() {
         show(disabled = false)
-        rule.onNodeWithText("Les propositions sont désactivées", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Les itinéraires alternatifs sont désactivés", substring = true).assertDoesNotExist()
     }
 
     @Test
     fun theDisabledLineComesFirstWhenSuggestionsAreOff() {
         show(disabled = true)
-        rule.onNodeWithText("Les propositions sont désactivées dans les Réglages : appui long sur un tronçon pour changer d'itinéraire.").assertIsDisplayed()
-        assertTrue(top("Les propositions sont désactivées") < top("Chaque tronçon suit l'itinéraire en cours"))
+        rule.onNodeWithText("Les itinéraires alternatifs sont désactivés dans les Réglages : appui long sur un tronçon pour changer d'itinéraire.").assertIsDisplayed()
+        assertTrue(top("Les itinéraires alternatifs sont désactivés") < top("Chaque tronçon suit l'itinéraire en cours"))
     }
 
     @Test

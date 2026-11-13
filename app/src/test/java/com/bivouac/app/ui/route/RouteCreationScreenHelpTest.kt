@@ -63,7 +63,7 @@ class RouteCreationScreenHelpTest {
         assertTrue("$what n'est pas arrivé", condition())
     }
 
-    /** Classique 1 000 m, Plus court 880 m (12 % de moins : proposé à Normalement), les autres sans bénéfice. */
+    /** Classique 1 000 m, Plus court 880 m (12 % de moins : proposé à Normal), les autres sans bénéfice. */
     private fun settle(engine: FakeRoutingEngine) {
         var rounds = 0
         while (engine.pending().isNotEmpty() && rounds++ < 50) {
@@ -147,7 +147,7 @@ class RouteCreationScreenHelpTest {
         rule.onNodeWithText("Aide : choisir un itinéraire").performClick()
         rule.waitForIdle()
         rule.onNodeWithText(helpTitle).assertIsDisplayed()
-        rule.onNodeWithText("Les propositions sont désactivées", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Les itinéraires alternatifs sont désactivés", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -167,7 +167,7 @@ class RouteCreationScreenHelpTest {
         rule.waitForIdle()
         rule.onNodeWithText("Aide : choisir un itinéraire").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Les propositions sont désactivées dans les Réglages", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Les itinéraires alternatifs sont désactivés dans les Réglages", substring = true).assertIsDisplayed()
     }
 
     @Test
