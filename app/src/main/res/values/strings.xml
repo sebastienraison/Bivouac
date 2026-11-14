@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v38.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v39.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v38.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v39.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -696,7 +696,7 @@
     <string name="route_point_move_option">Move</string>
     <string name="route_point_move_option_detail">Then tap the map at the new location.</string>
     <string name="route_point_delete_option">Delete</string>
-    <string name="route_point_delete_option_detail">The two neighbouring sections become one, recalculated.</string>
+    <string name="route_point_delete_option_detail">The two neighboring sections become one, recalculated.</string>
     <string name="route_brouter_missing_data_title">Missing data</string>
     <string name="route_brouter_missing_data_body">BRouter has no data for this area (tile %1$s): download it in BRouter.</string>
     <string name="route_brouter_open_button">Open BRouter</string>
@@ -732,10 +732,10 @@
     <string name="gpximport_export_chooser_title">Open track</string>
 
     <!-- Création de parcours (RIC-23, lot F1) -->
-    <string name="route_segment_elevation_missing">No elevation: this section\'s gain is uncertain</string>
+    <string name="route_segment_elevation_missing">No elevation: this section\'s ascent is uncertain</string>
     <plurals name="route_create_elevation_partial">
-        <item quantity="one">Partial gain: %1$d section without elevation</item>
-        <item quantity="other">Partial gain: %1$d sections without elevation</item>
+        <item quantity="one">Partial ascent: %1$d section without elevation</item>
+        <item quantity="other">Partial ascent: %1$d sections without elevation</item>
     </plurals>
 
     <!-- Planification (RIC-23, lot F2 : altitude estimée) -->
@@ -774,7 +774,7 @@
     <string name="route_variant_marked">Prefer marked trails</string>
     <string name="route_variant_avoid_roads">Avoid roads</string>
     <string name="route_variant_shortest">Shortest</string>
-    <string name="route_create_stats_with_variant">%1$s · routing: %2$s</string>
+    <string name="route_create_stats_with_variant">%1$s · route: %2$s</string>
     <string name="route_create_hint_variants">Tap a label to take that route. Any other action keeps the solid line.</string>
     <string name="route_variant_less_road">%1$s km less road</string>
     <string name="route_variant_more_road">%1$s km more road</string>
@@ -799,7 +799,7 @@
     <string name="settings_route_marked_medium">Medium</string>
     <string name="settings_route_marked_high">High</string>
     <string name="settings_route_proposals_label">Alternative routes</string>
-    <string name="settings_route_proposals_description">How different an alternative route must be to show next to the solid line.</string>
+    <string name="settings_route_proposals_description">Number of routes offered on the map besides the default route.</string>
     <string name="settings_route_proposals_few">Few</string>
     <string name="settings_route_proposals_normal">Normal</string>
     <string name="settings_route_proposals_many">Many</string>
@@ -820,7 +820,7 @@
     <string name="route_help_title">Choosing a route</string>
     <string name="route_help_disabled">Alternative routes are turned off in Settings: long-press a section to change route.</string>
     <string name="route_help_intro">Each section follows the current route as a solid line. Other routes worth a look appear faded:</string>
-    <string name="route_help_labels">Their label shows in bold what you gain, then what it costs:</string>
+    <string name="route_help_labels">Their label shows in bold what is gained, then what it costs:</string>
     <string name="route_help_actions">Tap a label to take that route. Long-press a section to see all four. A warning icon marks a difficult passage (T4 and above).</string>
     <string name="route_help_settings">Settings, Route creation: default route, or no alternative routes.</string>
     <string name="route_help_dont_show">Don\'t show again</string>

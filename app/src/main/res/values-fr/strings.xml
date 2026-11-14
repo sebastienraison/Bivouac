@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v38.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v39.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v38.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v39.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -838,7 +838,7 @@
     <string name="settings_route_marked_medium">Moyenne</string>
     <string name="settings_route_marked_high">Forte</string>
     <string name="settings_route_proposals_label">Itinéraires alternatifs</string>
-    <string name="settings_route_proposals_description">À partir de quel écart un itinéraire alternatif s\'affiche à côté de celui en trait plein.</string>
+    <string name="settings_route_proposals_description">Nombre d\'itinéraires proposés sur la carte en plus de l\'itinéraire par défaut.</string>
     <string name="settings_route_proposals_few">Peu</string>
     <string name="settings_route_proposals_normal">Normal</string>
     <string name="settings_route_proposals_many">Beaucoup</string>
