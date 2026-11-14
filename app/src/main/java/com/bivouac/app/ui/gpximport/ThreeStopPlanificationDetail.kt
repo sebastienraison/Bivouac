@@ -77,6 +77,7 @@ import com.bivouac.app.ui.components.StatsRows
 import com.bivouac.app.ui.components.ThreeStopDrawerHandle
 import com.bivouac.app.ui.components.ThreeStopDrawerStopRow
 import com.bivouac.app.ui.components.rememberThreeStopDrawerState
+import com.bivouac.app.ui.route.DifficultSignalLine
 import kotlin.math.roundToInt
 
 // ElevationProfile's own Canvas is a fixed 72dp + its 14dp bottom axis regardless of content
@@ -142,7 +143,10 @@ internal fun ThreeStopPlanificationDetail(
         // Rekeyé quand le bloc segments se démonte (dernier bivouac supprimé) : une mesure
         // figée d'un bloc qui n'existe plus gardait sinon le cran Détails à sa vieille hauteur,
         // avec une grande zone vide à la place de la table (RIC-95 recette, 2e passe).
-        var measuredSegmentsAdditionPx by remember(bivouacPoints.isEmpty()) { mutableIntStateOf(0) }
+        // Lot R3 : le contenu de Détails est aussi la liste des passages difficiles ; la mesure est donc reclée
+        // sur la présence de l'un OU de l'autre, pour ne pas garder la hauteur figée d'un contenu disparu.
+        val hasDetailContent = bivouacPoints.isNotEmpty() || track.difficultPassages.isNotEmpty()
+        var measuredSegmentsAdditionPx by remember(hasDetailContent) { mutableIntStateOf(0) }
         val navigationBarHeightPx = WindowInsets.navigationBars.getBottom(density).toFloat()
         val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
         // Le calcul des crans vit dans computePlanificationDrawerHeights (RIC-224, testé en JVM),
@@ -179,9 +183,10 @@ internal fun ThreeStopPlanificationDetail(
         val drawer = rememberThreeStopDrawerState(
             anchors = anchors,
             trackKey = track,
-            // Sans bivouac, le cran Détails n'a aucun contenu propre : bouton grisé et inerte
-            // plutôt qu'une navigation vers un cran vide (RIC-95 recette 2, décision produit).
-            detailEnabled = bivouacPoints.isNotEmpty(),
+            // Sans bivouac ni passage difficile, le cran Détails n'a aucun contenu propre : bouton grisé
+            // et inerte plutôt qu'une navigation vers un cran vide (RIC-95 recette 2, décision produit ;
+            // lot R3 : les passages difficiles sont un contenu).
+            detailEnabled = hasDetailContent,
         )
 
         Surface(
@@ -250,6 +255,10 @@ internal fun ThreeStopPlanificationDetail(
                         )
                     }
                     StatsRows(stats, muted = bivouacPoints.isNotEmpty())
+                    // Lot R3 : la même ligne de signal qu'en création, sous les chiffres ; elle amène à Détails.
+                    if (track.difficultPassages.isNotEmpty()) {
+                        DifficultSignalLine(track.difficultPassages.size, onClick = { drawer.animateTo(DrawerStop.DETAIL) })
+                    }
                     ThreeStopDrawerStopRow(drawer)
                 }
 
@@ -276,7 +285,7 @@ internal fun ThreeStopPlanificationDetail(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
 
-                if (bivouacPoints.isNotEmpty()) {
+                if (hasDetailContent) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -287,17 +296,21 @@ internal fun ThreeStopPlanificationDetail(
                             .padding(horizontal = 20.dp)
                             .onGloballyPositioned { measuredSegmentsAdditionPx = it.size.height },
                     ) {
-                        SegmentsList(
-                            track = track,
-                            segments = segments,
-                            totalStats = stats,
-                            bivouacPoints = bivouacPoints,
-                            onRemovePoint = onRemovePoint,
-                            onExportSegment = onExportSegment,
-                            onWeatherClick = onWeatherClick,
-                            nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
-                            elevationAvailable = stats.elevationAvailable,
-                        )
+                        // Lot R3 : la liste des passages difficiles en tête, le tableau des jours dessous.
+                        PlanificationDifficultList(track)
+                        if (bivouacPoints.isNotEmpty()) {
+                            SegmentsList(
+                                track = track,
+                                segments = segments,
+                                totalStats = stats,
+                                bivouacPoints = bivouacPoints,
+                                onRemovePoint = onRemovePoint,
+                                onExportSegment = onExportSegment,
+                                onWeatherClick = onWeatherClick,
+                                nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
+                                elevationAvailable = stats.elevationAvailable,
+                            )
+                        }
                     }
                 }
             }

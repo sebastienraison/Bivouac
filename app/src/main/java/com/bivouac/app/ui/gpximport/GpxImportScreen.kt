@@ -566,6 +566,8 @@ fun GpxImportScreen(
                 onCursorChanged = profileCursor::place,
                 cursorInteractive = false,
                 onCursorCleared = profileCursor::clear,
+                // Lot R3 : un repère « ! » au début de chaque passage difficile du parcours ouvert.
+                difficultMarkers = remember(loaded.track) { difficultPassageStarts(loaded.track) },
                 modifier = Modifier.fillMaxSize(),
             )
             Column(

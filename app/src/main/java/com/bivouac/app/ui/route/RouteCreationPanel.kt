@@ -398,7 +398,7 @@ internal fun boldPart(text: String, part: String): AnnotatedString = buildAnnota
  * tracés retenus (au pluriel) en orange et un chevron en fin de ligne ; la toucher ouvre la vue Détails.
  */
 @Composable
-private fun DifficultSignalLine(count: Int, onClick: () -> Unit) {
+internal fun DifficultSignalLine(count: Int, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -432,6 +432,22 @@ private fun DifficultSignalLine(count: Int, onClick: () -> Unit) {
 @Composable
 private fun DifficultWarningLine(warning: DifficultWarning) {
     val context = LocalContext.current
+    DifficultLine(
+        stringResource(
+            R.string.route_difficult_warning,
+            warning.legNumber,
+            formatGroupedInt(warning.meters),
+            difficultTrailText(context, warning.sac),
+        ),
+    )
+}
+
+/**
+ * Une ligne de la liste des passages difficiles : l'icône d'alerte et [text], en orange (celui du D+). Partagée
+ * avec la Planification (RIC-23, lot R3), où une ligne est un passage.
+ */
+@Composable
+internal fun DifficultLine(text: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -444,12 +460,7 @@ private fun DifficultWarningLine(warning: DifficultWarning) {
             modifier = Modifier.size(18.dp),
         )
         Text(
-            stringResource(
-                R.string.route_difficult_warning,
-                warning.legNumber,
-                formatGroupedInt(warning.meters),
-                difficultTrailText(context, warning.sac),
-            ),
+            text,
             style = MaterialTheme.typography.bodySmall,
             color = GainIconColor,
         )

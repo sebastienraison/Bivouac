@@ -354,6 +354,9 @@ fun HikeMapView(
     // RIC-23 (lot O) : non nul, relève la vue de la carte (Planification sans parcours ouvert). Par défaut
     // rien n'est relevé : Journal et Planification avec parcours ouvert ne changent pas.
     viewportReporter: MapViewportReporter? = null,
+    // RIC-23 (lot R3) : le début de chaque passage difficile du parcours ouvert (Planification) : un repère « ! »
+    // inerte, comme en création. Vide par défaut : Journal et banque ne changent pas.
+    difficultMarkers: List<TrackPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -516,7 +519,7 @@ fun HikeMapView(
                     photos, missingPhotoIds, onCursorCleared, onPhotoBubbleClick,
                     photoPlacementTarget, onPhotoPlacementDrag,
                     multiTracks, highlightedTrackId, onTraceTapped, copyrightOverlay,
-                    analysisData,
+                    analysisData, difficultMarkers,
                 )
                 pendingHeightCorrection.value = when {
                     trackChanged || recenterRequested -> visibleHeightPx == Int.MAX_VALUE
@@ -680,6 +683,7 @@ private fun renderTrack(
     onTraceTapped: (String) -> Unit,
     copyrightOverlay: WrappingCopyrightOverlay,
     analysisData: AnalysisMapData?,
+    difficultMarkers: List<TrackPoint>,
 ) {
     // onCursorChanged deliberately updates Compose on every snapped point so the elevation
     // profile follows live. Do not let that recomposition destroy osmdroid's current drag.
@@ -925,6 +929,10 @@ private fun renderTrack(
     // true, donc draggable était déjà toujours false ici pendant ce mode ; ce garde-fou explicite
     // évite que ça cesse d'être vrai par accident si un futur écran combine les deux autrement, sans
     // changer le comportement actuel d'un seul bit.
+    // RIC-23 (lot R3) : les repères « ! » des passages difficiles, sous les bivouacs et le curseur, et transparents
+    // aux touchers (hitTest toujours faux) : ils ne gênent ni la pose d'un bivouac sur la trace (le toucher descend
+    // jusqu'à trackTapOverlay) ni le glissement d'un bivouac.
+    addDifficultMarkers(mapView, difficultMarkers)
     bivouacPoints.forEach { bivouac ->
         mapView.overlays.add(
             bivouacMarker(
@@ -2489,6 +2497,20 @@ private fun nearestIndexForDistance(cumulative: DoubleArray, targetDistance: Dou
     }
     if (lo > 0 && abs(cumulative[lo - 1] - targetDistance) <= abs(cumulative[lo] - targetDistance)) return lo - 1
     return lo
+}
+
+/** RIC-23 (lots R2 et R3) : un repère « ! » inerte à chacun des [starts], même icône, ancrage et description qu'en création. */
+internal fun addDifficultMarkers(mapView: MapView, starts: List<TrackPoint>) {
+    if (starts.isEmpty()) return
+    val description = mapView.context.getString(R.string.route_difficult_marker_description)
+    for (start in starts) {
+        mapView.overlays.add(
+            marker(mapView, start, R.drawable.ic_marker_difficult, touchTransparent = true).apply {
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                title = description
+            },
+        )
+    }
 }
 
 /**

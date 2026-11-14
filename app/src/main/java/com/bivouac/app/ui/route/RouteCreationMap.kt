@@ -47,6 +47,7 @@ import com.bivouac.app.ui.map.MapLayer
 import com.bivouac.app.ui.map.TRACK_TAP_TOLERANCE_DP
 import com.bivouac.app.ui.map.WrappingCopyrightOverlay
 import com.bivouac.app.ui.map.defaultMapZoom
+import com.bivouac.app.ui.map.addDifficultMarkers
 import com.bivouac.app.ui.map.fitToTrack
 import com.bivouac.app.ui.map.marker
 import com.bivouac.app.ui.map.trackPolyline
@@ -456,15 +457,7 @@ private fun renderRoute(
 
     // Lot R2 : le repère « ! » au départ de chaque passage difficile des tracés retenus. Inerte (transparent
     // aux touchers, comme les autres marqueurs) : il ne capte ni le toucher ni l'appui long.
-    val difficultDescription = context.getString(R.string.route_difficult_marker_description)
-    for (start in difficultMarkers) {
-        mapView.overlays.add(
-            marker(mapView, start, R.drawable.ic_marker_difficult, touchTransparent = true).apply {
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                title = difficultDescription
-            },
-        )
-    }
+    addDifficultMarkers(mapView, difficultMarkers)
 
     // Mode modification : les bivouacs de l'entrée, à leur position d'origine, sous les autres
     // marqueurs. Comme eux, transparents aux touchers : ils ne se modifient pas ici.
