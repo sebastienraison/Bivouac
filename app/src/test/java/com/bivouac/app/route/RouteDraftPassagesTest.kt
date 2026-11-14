@@ -43,6 +43,22 @@ class RouteDraftPassagesTest {
     }
 
     @Test
+    fun theAssembledProfileCarriesTheSamePointsAndPassagesAsTheTrack() {
+        val draft = mergedDraft()
+        val profile = draft.assembledProfile()!!
+        val track = draft.toHikeTrack("T")!!
+        assertEquals(track.points, profile.points)
+        assertEquals(track.difficultPassages, profile.difficultPassages)
+        assertEquals(listOf(DifficultPassage(3, 5, 5, 120.0)), profile.difficultPassages)
+    }
+
+    @Test
+    fun noAssembledProfileWhileALegIsNotComputed() {
+        val draft = RouteDraft(listOf(rp(0), rp(2)), listOf(leg(1, LegMode.TRAILS, LegState.Computing)))
+        assertEquals(null, draft.assembledProfile())
+    }
+
+    @Test
     fun theTrackCarriesTheVariantOnTheAnchorAndThePassageInAssembledPoints() {
         val track = mergedDraft().toHikeTrack("T")!!
         assertEquals(7, track.points.size)

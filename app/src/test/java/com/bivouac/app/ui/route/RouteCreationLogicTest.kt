@@ -1,6 +1,8 @@
 package com.bivouac.app.ui.route
 
 import com.bivouac.app.R
+import com.bivouac.app.data.model.DifficultPassage
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.LegMode
 import com.bivouac.app.route.LegState
@@ -135,7 +137,7 @@ class RouteCreationLogicTest {
         val draft = mixedDraft()
         assertEquals(StraightLegElevation.MODEL, draft.straightLegElevation(1))
         assertEquals(StraightLegElevation.MISSING, draft.straightLegElevation(2))
-        val shown = nextShownProfilePoints(null, draft)!!
+        val shown = nextShownProfile(null, draft)!!.points
         assertEquals(listOf(45.00, 45.01, 45.015, 45.02, 45.025, 45.03), shown.map { it.latitude })
         // Les altitudes sont celles des tronçons : rien n'est inventé ici, le trou reste un trou.
         assertEquals(listOf(1000.0, 1100.0, 1150.0, null, null, null), shown.map { it.elevationMeters })
@@ -145,16 +147,66 @@ class RouteCreationLogicTest {
 
     @Test
     fun theProfileHasNothingToShowBeforeTheSecondPoint() {
-        assertNull(nextShownProfilePoints(null, RouteDraft.EMPTY))
-        assertNull(nextShownProfilePoints(listOf(tp(45.0, 1.0)), RouteDraft.EMPTY))
-        assertNull(nextShownProfilePoints(null, draftOf(Pts.A)))
+        assertNull(nextShownProfile(null, RouteDraft.EMPTY))
+        assertNull(nextShownProfile(ShownProfile(listOf(tp(45.0, 1.0)), emptyList()), RouteDraft.EMPTY))
+        assertNull(nextShownProfile(null, draftOf(Pts.A)))
     }
 
     @Test
     fun duringAComputationTheLastProfileStays() {
-        val previous = listOf(tp(45.0, 1000.0), tp(45.1, 1100.0))
+        val previous = ShownProfile(listOf(tp(45.0, 1000.0), tp(45.1, 1100.0)), listOf(DifficultPassage(0, 1, 4, 50.0)))
         val computing = RouteDraft(listOf(Pts.A, Pts.B), listOf(RouteLeg(1, LegMode.TRAILS, LegState.Computing)))
-        assertSame(previous, nextShownProfilePoints(previous, computing))
-        assertNull("rien à garder avant le premier tronçon calculé", nextShownProfilePoints(null, computing))
+        assertSame(previous, nextShownProfile(previous, computing))
+        assertNull("rien à garder avant le premier tronçon calculé", nextShownProfile(null, computing))
+    }
+
+    // --- Lot R3 : les passages difficiles du profil ---
+
+    private fun trail(first: Int, last: Int) = (first..last).map { tp(45.0 + it * 0.001, 1000.0 + it) }
+
+    /** Deux tronçons par les sentiers qui se rejoignent : le second (points 2 à 6) porte un passage sur ses points 1 à 3. */
+    private fun draftWithPassage(secondState: LegState = LegState.Computed(trail(2, 6), RouteVariant.MARKED, null, listOf(DifficultPassage(1, 3, 5, 120.0)))) =
+        RouteDraft(
+            listOf(RoutePoint(45.0, 6.0), RoutePoint(45.002, 6.0), RoutePoint(45.006, 6.0)),
+            listOf(RouteLeg(1, LegMode.TRAILS, LegState.Computed(trail(0, 2))), RouteLeg(2, LegMode.TRAILS, secondState)),
+        )
+
+    @Test
+    fun theProfilePassagesAreInIndicesOfTheDisplayedPoints() {
+        val shown = nextShownProfile(null, draftWithPassage())!!
+        assertEquals(7, shown.points.size)
+        // Le point 1 du second tronçon est l'indice 3 des points affichés (le tronçon commence sur l'indice 2, jonction fusionnée).
+        assertEquals(listOf(DifficultPassage(3, 5, 5, 120.0)), shown.passages)
+        assertTrue(shown.passages.all { it.isValidFor(shown.points.size) })
+        // Et ce sont ceux de la trace que l'enregistrement produira.
+        assertEquals(draftWithPassage().toHikeTrack("T")!!.difficultPassages, shown.passages)
+    }
+
+    @Test
+    fun aProfileWithoutPassageMarksNone() {
+        assertEquals(emptyList<DifficultPassage>(), nextShownProfile(null, mixedDraft())!!.passages)
+    }
+
+    @Test
+    fun whileALegComputesTheKeptPassagesStayThoseOfTheKeptPoints() {
+        val before = nextShownProfile(null, draftWithPassage())!!
+        // Le second tronçon se recalcule : plus d'assemblage, on garde points ET passages ensemble.
+        val during = nextShownProfile(before, draftWithPassage(LegState.Computing))!!
+        assertSame(before, during)
+        assertEquals(before.points, during.points)
+        assertEquals(listOf(DifficultPassage(3, 5, 5, 120.0)), during.passages)
+        assertTrue(during.passages.all { it.isValidFor(during.points.size) })
+        // Après un échec, pareil.
+        val failed = nextShownProfile(before, draftWithPassage(LegState.Failed(RoutingResult.NotInstalled)))
+        assertSame(before, failed)
+    }
+
+    @Test
+    fun onceTheLegIsComputedAgainThePassagesFollowTheNewPoints() {
+        val before = nextShownProfile(null, draftWithPassage())!!
+        val longer = LegState.Computed(trail(2, 9), RouteVariant.MARKED, null, listOf(DifficultPassage(4, 6, 4, 60.0)))
+        val after = nextShownProfile(before, draftWithPassage(longer))!!
+        assertEquals(10, after.points.size)
+        assertEquals(listOf(DifficultPassage(6, 8, 4, 60.0)), after.passages)
     }
 }

@@ -265,6 +265,8 @@ internal fun ThreeStopPlanificationDetail(
                 ElevationProfile(
                     points = track.points,
                     bivouacPoints = elevationMarkerPoints,
+                    // Lot R3 : les passages difficiles de la trace ouverte, en indices de ses points.
+                    difficultPassages = track.difficultPassages,
                     // RIC-265 : parcours purement géométrique, aucune coupure de série ni jonction de jour :
                     // même distance que le total et les segments affichés au-dessus.
                     cursorIndex = cursorIndex,

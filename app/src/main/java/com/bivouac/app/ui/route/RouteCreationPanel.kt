@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.RevecLevelChoice
@@ -120,6 +121,9 @@ internal fun RouteCreationPanel(
     onTopMeasured: (Int) -> Unit,
     modifier: Modifier = Modifier,
     profilePoints: List<TrackPoint>? = null,
+    // RIC-23 (lot R3) : les passages difficiles à marquer sur le profil, en indices de [profilePoints] (jamais d'un
+    // autre jeu de points : voir ShownProfile).
+    profilePassages: List<DifficultPassage> = emptyList(),
     cursorIndex: Int? = null,
     onCursorDragged: (Int) -> Unit = {},
     // RIC-258 (lot R2) : l'itinéraire en cours (nommé dans le sous-titre ; null : sous-titre d'avant). Lot R2b :
@@ -196,6 +200,7 @@ internal fun RouteCreationPanel(
                     ElevationProfile(
                         points = profilePoints,
                         bivouacPoints = emptyList(),
+                        difficultPassages = profilePassages,
                         cursorIndex = cursorIndex,
                         onCursorDragged = onCursorDragged,
                         cursorOnTap = true,

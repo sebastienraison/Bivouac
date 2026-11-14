@@ -34,6 +34,7 @@ import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.gpx.TrackStatsParameters
 import com.bivouac.app.data.model.BivouacPoint
 import com.bivouac.app.data.model.DayJunctions
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.TrackPoint
 import java.time.Instant
 import java.time.LocalTime
@@ -108,6 +109,22 @@ private const val PROFILE_PAUSE_LONG_SECONDS = 600.0
 private val PAUSE_DOT_RADIUS = 1.5.dp
 private val PAUSE_DOT_RADIUS_LONG = 3.dp
 private val PAUSE_BAND_MIN_WIDTH = 2.dp
+
+// RIC-23 (lot R3) : un passage difficile se marque d'un trait de 5 dp (le double de la courbe, 2,5 dp), d'au moins
+// 4 dp de large sur l'axe horizontal.
+private val DIFFICULT_STROKE_WIDTH = 5.dp
+internal val DIFFICULT_BAND_MIN_WIDTH = 4.dp
+
+/**
+ * RIC-23 (lot R3) : l'étendue horizontale (gauche, droite) d'un passage difficile entre [startX] et [endX] : un
+ * passage plus étroit que [minWidth] est élargi à [minWidth], centré sur lui ; un passage plus large garde ses
+ * bornes. Pure : testée seule.
+ */
+internal fun difficultBandSpan(startX: Float, endX: Float, minWidth: Float): Pair<Float, Float> {
+    if (endX - startX >= minWidth) return startX to endX
+    val center = (startX + endX) / 2f
+    return (center - minWidth / 2f) to (center + minWidth / 2f)
+}
 
 /**
  * Round "nice" clock label, device locale/zone : mêmes réglages que
@@ -219,6 +236,10 @@ fun ElevationProfile(
     points: List<TrackPoint>,
     bivouacPoints: List<BivouacPoint>,
     modifier: Modifier = Modifier,
+    // RIC-23 (lot R3) : les passages difficiles à marquer, bornes en indices de [points] (la Planification passe
+    // ceux de la trace ouverte, la création ceux de son brouillon pour les points qu'elle affiche). Chacun épaissit
+    // la courbe de son début à sa fin, en orange d'alerte ; vide par défaut : Journal inchangé.
+    difficultPassages: List<DifficultPassage> = emptyList(),
     cursorIndex: Int? = null,
     onCursorDragged: (Int) -> Unit = {},
     // RIC-23 (lot P1) : un simple toucher sur la courbe pose aussi le curseur (Planification). Faux par
@@ -312,6 +333,7 @@ fun ElevationProfile(
     val gridColor = MaterialTheme.colorScheme.onSurfaceVariant
     val labelStyle = TextStyle(fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     val bivouacColor = colorResource(R.color.marker_bivouac)
+    val difficultColor = colorResource(R.color.route_alert)
     val cursorColor = colorResource(R.color.marker_cursor)
     val pauseColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     val pauseBandColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
@@ -469,6 +491,38 @@ fun ElevationProfile(
                 alpha = 0.5f,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
             )
+        }
+
+        // RIC-23 (lot R3) : les passages difficiles, par-dessus la courbe (et ses pointillés), sous les pauses, les
+        // bivouacs et le curseur : la courbe épaissie de son début à sa fin, d'un trait de largeur au moins
+        // DIFFICULT_BAND_MIN_WIDTH sur l'axe (difficultBandSpan), sinon un passage de 55 m sur 18 km serait invisible.
+        difficultPassages.forEach { passage ->
+            val start = passage.startIndex
+            val end = passage.endIndex
+            if (start < 0 || end <= start || end > elevations.lastIndex) return@forEach
+            val startX = xForIndex(start)
+            val endX = xForIndex(end)
+            val (left, right) = difficultBandSpan(startX, endX, DIFFICULT_BAND_MIN_WIDTH.toPx())
+            val strokeWidth = DIFFICULT_STROKE_WIDTH.toPx()
+            if (left < startX || right > endX) {
+                // Trop court pour se voir : un trait centré sur le passage, de la largeur minimale.
+                drawLine(
+                    color = difficultColor,
+                    start = Offset(left, yFor(elevations[start])),
+                    end = Offset(right, yFor(elevations[end])),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Butt,
+                )
+            } else {
+                val path = Path().apply {
+                    for (index in start..end) {
+                        val x = xForIndex(index)
+                        val y = yFor(elevations[index])
+                        if (index == start) moveTo(x, y) else lineTo(x, y)
+                    }
+                }
+                drawPath(path = path, color = difficultColor, style = Stroke(width = strokeWidth, cap = StrokeCap.Butt, join = StrokeJoin.Round))
+            }
         }
 
         // RIC-146 lot 4 (brief §6) : pauses de l'axe en distance, un point sous la courbe, plus

@@ -154,6 +154,13 @@ data class RouteDraft(
     fun assembledPoints(): List<TrackPoint>? = assemble()?.points
 
     /**
+     * RIC-23 (lot R3) : les points assemblés ET les passages difficiles des tronçons, en indices de CES points,
+     * tirés d'un seul assemblage : ce que le profil dessine et ce qu'il marque ne peuvent venir de deux
+     * assemblages différents. Null tant qu'un tronçon est en calcul ou en échec.
+     */
+    fun assembledProfile(): AssembledProfile? = assemble()?.let { AssembledProfile(it.points, assembledDifficult(it)) }
+
+    /**
      * La trace finale, remise à la Planification ; null si l'assemblage est refusé.
      *
      * RIC-23 (lot C) : elle porte ses points d'appui, un par point du brouillon : sa position
@@ -175,11 +182,7 @@ data class RouteDraft(
                 variant = legVariant(i),
             )
         }
-        // Lot R1a : les passages difficiles de chaque tronçon, décalés à leur place dans les points assemblés.
-        val difficult = legs.flatMapIndexed { k, leg ->
-            val state = leg.state as LegState.Computed
-            state.difficult.filter { it.isValidFor(state.points.size) }.map { it.shifted(assembly.legStarts[k]) }
-        }
+        val difficult = assembledDifficult(assembly)
         // Lot F2 : le marqueur « altitudes Copernicus » se pose ici, l'unique endroit où le brouillon
         // devient une trace (création, modification, enregistrement en banque) : au moins un tronçon
         // droit dont l'altitude vient du modèle de terrain.
@@ -191,6 +194,12 @@ data class RouteDraft(
             elevationEstimated = modelElevation,
             difficultPassages = difficult,
         )
+    }
+
+    /** Lot R1a : les passages difficiles de chaque tronçon, décalés à leur place dans les points assemblés. */
+    private fun assembledDifficult(assembly: Assembly): List<DifficultPassage> = legs.flatMapIndexed { k, leg ->
+        val state = leg.state as LegState.Computed
+        state.difficult.filter { it.isValidFor(state.points.size) }.map { it.shifted(assembly.legStarts[k]) }
     }
 
     /**
@@ -369,4 +378,12 @@ data class RouteSkeleton(
             null
         }
     }
+}
+
+/**
+ * RIC-23 (lot R3) : les [points] assemblés d'un brouillon complet et ses passages difficiles
+ * ([DifficultPassage.validated] sur ces points : triés, valides, un par point de début), en indices de [points].
+ */
+class AssembledProfile(val points: List<TrackPoint>, difficult: List<DifficultPassage>) {
+    val difficultPassages: List<DifficultPassage> = DifficultPassage.validated(difficult, points.size)
 }

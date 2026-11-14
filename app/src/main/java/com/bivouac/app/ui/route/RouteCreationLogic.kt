@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import com.bivouac.app.data.gpx.TrackStats
+import com.bivouac.app.data.model.DifficultPassage
 import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.route.EngineAvailability
 import com.bivouac.app.route.RouteDraft
@@ -191,17 +192,24 @@ internal fun contextLine(mode: RouteEditMode, choice: RevecLevelChoice?, isLoop:
 internal fun otherRevecLevel(levels: List<RevecLevel>, shown: RevecLevel): RevecLevel? = levels.firstOrNull { it != shown }
 
 /**
- * RIC-23 (lot P2) : la liste de points que le profil d'altitude dessine, à la règle de
+ * RIC-23 (lots P2 et R3) : la liste de points que le profil d'altitude dessine (et les passages difficiles qu'il marque), à la règle de
  * [nextShownStats] pour que son axe finisse sur la distance affichée dans les statistiques : ce sont
  * les mêmes points. Brouillon complet : ses points assemblés (tronçons calculés bout à bout, jonction
  * fusionnée ; un tronçon droit garde ses altitudes du modèle, ou aucune). Sans tronçon : null (rien à
  * montrer avant le deuxième point). Sinon, pendant un calcul ou après un échec : la dernière liste
  * affichée ([previous]).
  */
-internal fun nextShownProfilePoints(previous: List<TrackPoint>?, draft: RouteDraft): List<TrackPoint>? {
-    draft.assembledPoints()?.let { return it }
+internal fun nextShownProfile(previous: ShownProfile?, draft: RouteDraft): ShownProfile? {
+    draft.assembledProfile()?.let { return ShownProfile(it.points, it.difficultPassages) }
     return if (draft.legs.isEmpty()) null else previous
 }
+
+/**
+ * RIC-23 (lot R3) : ce que le profil de la création dessine : ses [points] et les [passages] difficiles à y marquer,
+ * en indices de CES points. Les deux viennent du même assemblage et se gardent ensemble ([nextShownProfile]) : pendant
+ * un calcul ou après un échec, les passages marqués restent ceux des points gardés, jamais des indices d'un autre jeu.
+ */
+internal class ShownProfile(val points: List<TrackPoint>, val passages: List<DifficultPassage>)
 
 /**
  * RIC-23 (lot P2) : le curseur du profil de l'écran de création, un index dans la liste de

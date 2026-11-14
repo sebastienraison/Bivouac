@@ -145,9 +145,10 @@ fun RouteCreationScreen(
     val shownMissingElevationLegs = shownMissingHolder[0]
     // Lot P2 : le profil et le curseur. Les points du profil suivent la règle des chiffres ci-dessus
     // (mêmes points, donc l'axe finit sur la distance affichée). Le curseur s'efface avec le brouillon.
-    val shownProfileHolder = remember { arrayOfNulls<List<TrackPoint>>(1) }
-    shownProfileHolder[0] = nextShownProfilePoints(shownProfileHolder[0], draft)
-    val shownProfilePoints = shownProfileHolder[0]
+    // Lot R3 : les passages difficiles marqués sur le profil se gardent AVEC ces points (ShownProfile), jamais seuls.
+    val shownProfileHolder = remember { arrayOfNulls<ShownProfile>(1) }
+    shownProfileHolder[0] = nextShownProfile(shownProfileHolder[0], draft)
+    val shownProfile = shownProfileHolder[0]
     val profileCursor = remember { RouteProfileCursor() }
     LaunchedEffect(draft) { profileCursor.draftChanged(draft) }
 
@@ -377,7 +378,7 @@ fun RouteCreationScreen(
                 callbacks = callbacks,
                 visibleHeightPx = visibleMapHeightPx,
                 topInsetPx = mapTopInsetPx,
-                cursorPoints = shownProfilePoints.orEmpty(),
+                cursorPoints = shownProfile?.points.orEmpty(),
                 cursorIndex = profileCursor.index,
                 onCursorCleared = profileCursor::clear,
                 variantLabels = variantLabels,
@@ -426,7 +427,8 @@ fun RouteCreationScreen(
             onCancelMode = { mode = RouteEditMode.None },
             onSelectLevel = { viewModel.selectRevecLevel(it) },
             onTopMeasured = { panelTopPx = it },
-            profilePoints = shownProfilePoints,
+            profilePoints = shownProfile?.points,
+            profilePassages = shownProfile?.passages.orEmpty(),
             cursorIndex = profileCursor.index,
             onCursorDragged = profileCursor::place,
             variant = state.currentVariant,
