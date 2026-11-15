@@ -1556,6 +1556,8 @@ private val WEATHER_CREDITS = listOf(CreditLink(R.string.settings_credits_meteob
 // RIC-23 (lot F2) : le modèle de terrain de l'altitude estimée (lot F1) ; sa licence demande la
 // mention affichée sous la rubrique (settings_credits_copernicus_notice).
 private val ELEVATION_CREDITS = listOf(CreditLink(R.string.settings_credits_copernicus_name, "https://registry.opendata.aws/copernicus-dem/"))
+// RIC-23 : BRouter calcule les itinéraires de la création de parcours ; application libre, installée à part.
+private val ROUTING_CREDITS = listOf(CreditLink(R.string.settings_credits_brouter_name, "https://github.com/abrensch/brouter"))
 private val LIBRARY_CREDITS = listOf(
     CreditLink(R.string.settings_credits_osmdroid_name, "https://github.com/osmdroid/osmdroid"),
     CreditLink(R.string.settings_credits_jpx_name, "https://github.com/jenetics/jpx"),
@@ -1578,6 +1580,7 @@ private fun CreditsSection(onOpenUrl: (String) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         )
+        CreditRow(stringResource(R.string.settings_credits_routing_label), ROUTING_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_libraries_label), LIBRARY_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_license_label), LICENSE_CREDITS, onOpenUrl)
         // RIC-210 : les adresses du site et de la politique vivent dans les ressources de chaînes,

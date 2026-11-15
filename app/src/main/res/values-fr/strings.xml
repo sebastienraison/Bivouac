@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v39.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v40.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v39.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v40.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -872,4 +872,8 @@
 
     <!-- Planification (RIC-23, lot R3 : passages difficiles d'un parcours ouvert) -->
     <string name="planification_difficult_row">km %1$s : %2$s m de %3$s</string>
+
+    <!-- Réglages (RIC-23, avant-sortie) -->
+    <string name="settings_credits_routing_label">Calcul d\'itinéraires</string>
+    <string name="settings_credits_brouter_name">BRouter</string>
 </resources>
