@@ -24,8 +24,10 @@ Présentation, captures, installation et questions fréquentes : **[bivouac.rseb
 
 ## Fonctions
 
-- **Planification** : import GPX (sélecteur de fichiers ou partage depuis une autre app), banque
-  de traces, bivouacs aimantés au tracé avec altitude et lien météo, étapes recalculées
+- **Planification** : import GPX (sélecteur de fichiers ou partage depuis une autre app) ou
+  création d'un parcours sur la carte en suivant les sentiers (itinéraires calculés par
+  [BRouter](https://github.com/abrensch/brouter), application libre à installer à part), banque
+  de parcours, bivouacs aimantés au tracé avec altitude et lien météo, étapes recalculées
   (distance, dénivelé, durée estimée), export GPX d'une étape
 - **Journal** : sorties d'un ou plusieurs jours (plusieurs fichiers importés ensemble, ou un seul
   fichier dont les bivouacs sont détectés), note,
@@ -63,6 +65,7 @@ se désactivent d'un seul interrupteur dans les Réglages. Détails : [politique
 - [osmdroid](https://github.com/osmdroid/osmdroid) pour la cartographie OSM
 - [JPX](https://github.com/jenetics/jpx) pour la lecture des traces GPX
 - [LatLongToTimezone](https://github.com/drtimcooper/LatLongToTimezone) pour le fuseau horaire d'une trace (MIT)
+- [BRouter](https://github.com/abrensch/brouter) pour le calcul des itinéraires, par son service installé à part (MIT)
 
 ## Compiler depuis les sources
 

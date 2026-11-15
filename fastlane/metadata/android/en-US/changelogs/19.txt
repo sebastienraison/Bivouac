@@ -1,0 +1,1 @@
+Create a route on the map along the trails: four routes to choose from per section, difficult passages flagged, route editable afterwards. Routing is done by BRouter, a free and open source app installed separately. Also: make an imported track editable, reverse a route, cursor on the elevation profile, estimated elevation for a track that has none.

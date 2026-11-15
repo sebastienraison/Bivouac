@@ -24,9 +24,11 @@ Overview, screenshots, installation and FAQ: **[bivouac.rseb.net](https://bivoua
 
 ## Features
 
-- **Planning**: GPX import (file picker or sharing from another app), track bank, bivouacs
-  snapped to the route with altitude and a weather link, stages recalculated (distance,
-  elevation, estimated duration), GPX export of a stage
+- **Planning**: GPX import (file picker or sharing from another app) or creation of a route on
+  the map along the trails (routes calculated by [BRouter](https://github.com/abrensch/brouter),
+  a free app installed separately), route bank, bivouacs snapped to the route with altitude and
+  a weather link, stages recalculated (distance, elevation, estimated duration), GPX export of a
+  stage
 - **Journal**: hikes of one or several days (several files imported together, or a single file
   whose bivouacs are detected), note, tags,
   photos placed on the track from their GPS or their capture time, non-destructive crop, two
@@ -62,6 +64,7 @@ a single switch in Settings. Details: [privacy policy](https://bivouac.rseb.net/
 - [osmdroid](https://github.com/osmdroid/osmdroid) for OSM mapping
 - [JPX](https://github.com/jenetics/jpx) for reading GPX tracks
 - [LatLongToTimezone](https://github.com/drtimcooper/LatLongToTimezone) for the time zone of a track (MIT)
+- [BRouter](https://github.com/abrensch/brouter) for route calculation, through its separately installed service (MIT)
 
 ## Building from source
 

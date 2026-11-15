@@ -1,6 +1,6 @@
 Bivouac découpe une trace GPX en étapes autour des points de bivouac, puis conserve chaque sortie dans un journal, avec ses photos et ses chiffres. Il sert avant et après la sortie : à planifier les randonnées itinérantes, puis à revivre et analyser celles déjà faites.
 
-Planifier : importer une trace GPX d'un ou plusieurs jours, placer les bivouacs sur le tracé. Distance, dénivelé et durée estimée se recalculent pour chaque étape. Altitude et lien météo pour chaque bivouac, export d'une étape en GPX, banque de traces préparées.
+Planifier : importer une trace GPX d'un ou plusieurs jours, ou créer un parcours sur la carte en suivant les sentiers, puis placer les bivouacs sur le tracé. Distance, dénivelé et durée estimée se recalculent pour chaque étape. Altitude et lien météo pour chaque bivouac, export d'une étape en GPX, banque de parcours préparés.
 
 Se souvenir : garder chaque rando réalisée avec une note, des tags, et les photos placées sur la trace à l'endroit où elles ont été prises. L'écran de sélection propose d'emblée les photos prises pendant la rando, avec un accès à toute la galerie. Chaque photo se recadre, se légende ou se repositionne le long de la trace, et s'ouvre en plein écran.
 
@@ -17,6 +17,8 @@ Pas de compte, pas de suivi, pas de collecte :
 Connexions réseau : le téléchargement des fonds de carte et, à la demande, l'altitude estimée d'une trace (Copernicus). Le fond satellite (Esri), le lien météo (Meteoblue) et l'altitude estimée, services non libres, se désactivent d'un seul interrupteur dans les Réglages.
 
 Photos : pour placer une photo sur la trace, Bivouac lit la position GPS enregistrée dans la photo. Cela demande la lecture des images et la permission « position des médias », demandées au premier usage des photos seulement. La fonction se désactive dans les Réglages, et les photos ne quittent jamais l'appareil.
+
+Création de parcours : les itinéraires sont calculés par BRouter, une application libre et gratuite à installer à part. Bivouac propose son installation au premier usage. Sans BRouter, tout le reste de l'application fonctionne.
 
 Ce que Bivouac ne fait pas : ni guidage, ni enregistrement de trace, ni réseau social. Les traces viennent de la montre, du GPS ou de l'application utilisée pendant la sortie, au format GPX.
 

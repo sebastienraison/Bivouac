@@ -2,6 +2,42 @@
 
 *[English version](RELEASE_NOTES.md)*
 
+## V2.8.0
+
+**Créer un parcours sur la carte :**
+
+- La Planification crée un parcours sans fichier GPX : chaque point posé sur la carte est relié
+  au précédent en suivant les sentiers, avec la distance et le dénivelé au fur et à mesure
+- Quatre itinéraires au choix pour chaque tronçon : Classique, Préférer le balisé, Éviter les
+  routes, Plus court. Les itinéraires qui valent la peine s'affichent estompés sur la carte, avec
+  ce qu'ils font gagner et ce qu'ils coûtent
+- Les sentiers difficiles et très difficiles (cotés T4 et plus) sont signalés sur la carte, sur
+  le profil et dans les Détails du parcours
+- Un tronçon peut être tracé en ligne droite là où aucun sentier n'existe
+- Un parcours enregistré se modifie ensuite : déplacer, ajouter ou retirer un point ; les
+  bivouacs suivent le nouveau tracé, ou sont retirés s'ils en sont trop loin
+- Les itinéraires sont calculés par BRouter, une application libre et gratuite à installer à
+  part ; Bivouac guide son installation. Le calcul se fait sur l'appareil, sans connexion, une
+  fois les données de la zone téléchargées dans BRouter
+
+**Planification :**
+
+- « Rendre la trace modifiable » recalcule une trace importée par les sentiers, pour la modifier
+  comme un parcours créé ; la trace d'origine est conservée
+- « Inverser le parcours » retourne le sens de marche, bivouacs en place
+- Le profil d'altitude porte un curseur, reporté sur la carte
+- Une trace sans altitude peut recevoir une altitude estimée par un modèle de terrain
+  (Copernicus GLO-30, téléchargement à la demande, désactivable avec les services non libres)
+- Un seul bouton « Charger ou créer un parcours » dans la banque
+- La Planification n'affiche plus les heures d'une trace importée : un parcours prévoit un
+  trajet, pas une sortie passée. Une rando dupliquée depuis le Journal perd ses heures
+
+**Réglages :**
+
+- Création de parcours : itinéraire par défaut, préférence pour le balisé, quantité
+  d'itinéraires alternatifs
+- Crédits : BRouter et Copernicus
+
 ## V2.7.2
 
 **Application allégée :**
