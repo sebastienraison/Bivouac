@@ -2,6 +2,41 @@
 
 *[Version française](RELEASE_NOTES.fr.md)*
 
+## V2.8.0
+
+**Create a route on the map:**
+
+- Planning creates a route without a GPX file: each point placed on the map is linked to the
+  previous one along the trails, with distance and ascent as you go
+- Four routes to choose from for each section: Classic, Prefer marked trails, Avoid roads,
+  Shortest. The routes worth considering show faded on the map, with what they gain and what
+  they cost
+- Difficult and very difficult trails (graded T4 and above) are flagged on the map, on the
+  profile and in the route Details
+- A section can be drawn as a straight line where there is no trail
+- A saved route can be edited later: move, add or remove a point; bivouacs follow the new
+  route, or are removed if they end up too far from it
+- Routes are calculated by BRouter, a free and open source app installed separately; Bivouac
+  guides its installation. Calculation happens on the device, offline, once the area's data is
+  downloaded in BRouter
+
+**Planning:**
+
+- "Make the track editable" recalculates an imported track along the trails, so it can be
+  edited like a created route; the original track is kept
+- "Reverse the route" turns the walking direction around, bivouacs kept in place
+- The elevation profile has a cursor, shown on the map
+- A track without elevation can get an elevation estimated from a terrain model (Copernicus
+  GLO-30, downloaded on request, turned off with the non-free services)
+- A single "Load or create a route" button in the bank
+- Planning no longer shows the times of an imported track: a route plans a journey, not a past
+  outing. A hike duplicated from the Journal loses its times
+
+**Settings:**
+
+- Route creation: default route, preference for marked trails, number of alternative routes
+- Credits: BRouter and Copernicus
+
 ## V2.7.2
 
 **Lighter app:**

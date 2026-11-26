@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -39,9 +42,11 @@ import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +57,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -72,8 +78,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -89,6 +99,7 @@ import com.bivouac.app.data.gpx.SpeedCalibrationCalculator
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.photo.PhotoLibraryPermission
 import com.bivouac.app.data.photo.PhotoStorageMode
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.prefs.SpeedCalibrationMode
 import com.bivouac.app.settings.RestoreOutcome
 import com.bivouac.app.settings.SettingsViewModel
@@ -98,7 +109,11 @@ import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.formatDuration
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.nav.AppScreenHeader
+import com.bivouac.app.route.MarkedLevel
+import com.bivouac.app.route.ProposalLevel
 import com.bivouac.app.ui.nav.AppSection
+import com.bivouac.app.ui.route.colorRes
+import com.bivouac.app.ui.route.nameRes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -133,6 +148,9 @@ fun SettingsScreen(
     val selectedTrackCount by viewModel.selectedTrackCount.collectAsStateWithLifecycle()
     val journalTrackCount by viewModel.journalTrackCount.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
+    val routeMarkedLevel by viewModel.routeMarkedLevel.collectAsStateWithLifecycle()
+    val routeProposalLevel by viewModel.routeProposalLevel.collectAsStateWithLifecycle()
+    val routeDefaultVariant by viewModel.routeDefaultVariant.collectAsStateWithLifecycle()
     val photosEnabled by viewModel.photosEnabled.collectAsStateWithLifecycle()
     val photoStorageMode by viewModel.photoStorageMode.collectAsStateWithLifecycle()
     val photoStorage by viewModel.photoStorage.collectAsStateWithLifecycle()
@@ -270,6 +288,14 @@ fun SettingsScreen(
             NonFreeFeaturesSection(
                 disabled = nonFreeFeaturesDisabled,
                 onToggle = viewModel::setNonFreeFeaturesDisabled,
+            )
+            RouteCreationSection(
+                defaultVariant = routeDefaultVariant,
+                onDefaultVariantSelected = viewModel::setRouteDefaultVariant,
+                markedLevel = routeMarkedLevel,
+                onMarkedLevelSelected = viewModel::setRouteMarkedLevel,
+                proposalLevel = routeProposalLevel,
+                onProposalLevelSelected = viewModel::setRouteProposalLevel,
             )
             JournalPhotosSection(
                 enabled = photosEnabled,
@@ -1099,6 +1125,149 @@ private fun NonFreeFeaturesSection(disabled: Boolean, onToggle: (Boolean) -> Uni
 }
 
 /**
+ * RIC-258 (lots R2 et R2b) : la section « Création de parcours ». Dans l'ordre : « Itinéraire par défaut »
+ * (une liste à boutons radio des quatre itinéraires, chacun avec le trait de sa couleur : le mode en
+ * cours de tout brouillon qui commence, sans effet sur une création ouverte), « Préférence pour le
+ * balisé » (un curseur à trois crans ; vaut pour chaque calcul d'itinéraire qui commence après le changement ; les itinéraires déjà
+ * calculés ne sont pas recalculés) et « Itinéraires alternatifs » (un curseur à quatre crans, dont « Aucun » : ni tracé
+ * estompé ni étiquette ; s'applique aussitôt, même pendant une création ouverte).
+ */
+@Composable
+internal fun RouteCreationSection(
+    defaultVariant: RouteVariant,
+    onDefaultVariantSelected: (RouteVariant) -> Unit,
+    markedLevel: MarkedLevel,
+    onMarkedLevelSelected: (MarkedLevel) -> Unit,
+    proposalLevel: ProposalLevel,
+    onProposalLevelSelected: (ProposalLevel) -> Unit,
+) {
+    SettingsSection(label = stringResource(R.string.settings_route_section_title)) {
+        SettingsRow(
+            icon = Icons.Default.AltRoute,
+            title = stringResource(R.string.settings_route_default_label),
+            subtitle = stringResource(R.string.settings_route_default_description),
+        )
+        Column(modifier = Modifier.selectableGroup().padding(horizontal = 12.dp)) {
+            RouteVariant.entries.forEach { variant ->
+                DefaultVariantRow(variant, selected = variant == defaultVariant, onSelect = { onDefaultVariantSelected(variant) })
+            }
+        }
+        SettingsRow(
+            icon = Icons.Default.Route,
+            title = stringResource(R.string.settings_route_marked_label),
+            subtitle = stringResource(R.string.settings_route_marked_description),
+        )
+        LevelSlider(
+            levels = MarkedLevel.entries,
+            selected = markedLevel,
+            onSelect = onMarkedLevelSelected,
+            labelRes = MarkedLevel::labelRes,
+        )
+        SettingsRow(
+            icon = Icons.Default.Tune,
+            title = stringResource(R.string.settings_route_proposals_label),
+            subtitle = stringResource(R.string.settings_route_proposals_description),
+        )
+        LevelSlider(
+            levels = ProposalLevel.entries,
+            selected = proposalLevel,
+            onSelect = onProposalLevelSelected,
+            labelRes = ProposalLevel::labelRes,
+            modifier = Modifier.padding(bottom = 14.dp),
+        )
+    }
+}
+
+/** Une ligne de la liste « Itinéraire par défaut » : bouton radio, trait de la couleur de l'itinéraire, nom. */
+@Composable
+private fun DefaultVariantRow(variant: RouteVariant, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onSelect, role = Role.RadioButton)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Box(
+            modifier = Modifier
+                .size(width = 24.dp, height = 4.dp)
+                .background(colorResource(variant.colorRes()), RoundedCornerShape(2.dp)),
+        )
+        Text(stringResource(variant.nameRes()), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * RIC-23 (lot R2c) : un curseur à crans pour un réglage à niveaux nommés. Il ne s'arrête que sur ses crans ;
+ * le niveau choisi s'écrit au-dessus, à droite, en couleur d'accent ; le premier et le dernier niveau
+ * nomment les deux bouts, dessous, comme le curseur de la pause. Comme lui, la valeur est enregistrée à
+ * chaque cran franchi (et non au lâcher), et le lecteur d'écran annonce le libellé du niveau, pas un nombre.
+ */
+@Composable
+private fun <T> LevelSlider(
+    levels: List<T>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    labelRes: (T) -> Int,
+    modifier: Modifier = Modifier,
+) {
+    val selectedLabel = stringResource(labelRes(selected))
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text(
+                selectedLabel,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = levels.indexOf(selected).toFloat(),
+            onValueChange = { raw ->
+                val level = levels[raw.roundToInt().coerceIn(0, levels.lastIndex)]
+                if (level != selected) onSelect(level)
+            },
+            valueRange = 0f..levels.lastIndex.toFloat(),
+            steps = levels.size - 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { stateDescription = selectedLabel },
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                stringResource(labelRes(levels.first())),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                stringResource(labelRes(levels.last())),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@StringRes
+internal fun MarkedLevel.labelRes(): Int = when (this) {
+    MarkedLevel.LOW -> R.string.settings_route_marked_low
+    MarkedLevel.MEDIUM -> R.string.settings_route_marked_medium
+    MarkedLevel.HIGH -> R.string.settings_route_marked_high
+}
+
+@StringRes
+internal fun ProposalLevel.labelRes(): Int = when (this) {
+    ProposalLevel.NONE -> R.string.settings_route_proposals_none
+    ProposalLevel.FEW -> R.string.settings_route_proposals_few
+    ProposalLevel.NORMAL -> R.string.settings_route_proposals_normal
+    ProposalLevel.MANY -> R.string.settings_route_proposals_many
+}
+
+/**
  * RIC-152 : la fonctionnalité photos du Journal, débrayable en entier.
  *
  * Activée par défaut, à l'inverse de la bascule non libre juste au-dessus : celle-ci ne protège
@@ -1384,6 +1553,11 @@ private val MAP_LAYER_CREDITS = listOf(
     CreditLink(R.string.settings_credits_opentopo_name, "https://opentopomap.org"),
 )
 private val WEATHER_CREDITS = listOf(CreditLink(R.string.settings_credits_meteoblue_name, "https://www.meteoblue.com"))
+// RIC-23 (lot F2) : le modèle de terrain de l'altitude estimée (lot F1) ; sa licence demande la
+// mention affichée sous la rubrique (settings_credits_copernicus_notice).
+private val ELEVATION_CREDITS = listOf(CreditLink(R.string.settings_credits_copernicus_name, "https://registry.opendata.aws/copernicus-dem/"))
+// RIC-23 : BRouter calcule les itinéraires de la création de parcours ; application libre, installée à part.
+private val ROUTING_CREDITS = listOf(CreditLink(R.string.settings_credits_brouter_name, "https://github.com/abrensch/brouter"))
 private val LIBRARY_CREDITS = listOf(
     CreditLink(R.string.settings_credits_osmdroid_name, "https://github.com/osmdroid/osmdroid"),
     CreditLink(R.string.settings_credits_jpx_name, "https://github.com/jenetics/jpx"),
@@ -1399,6 +1573,14 @@ private fun CreditsSection(onOpenUrl: (String) -> Unit) {
     SettingsSection(label = stringResource(R.string.settings_credits_section_title)) {
         CreditRow(stringResource(R.string.settings_credits_maps_label), MAP_LAYER_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_weather_label), WEATHER_CREDITS, onOpenUrl)
+        CreditRow(stringResource(R.string.settings_credits_elevation_label), ELEVATION_CREDITS, onOpenUrl)
+        Text(
+            stringResource(R.string.settings_credits_copernicus_notice),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+        CreditRow(stringResource(R.string.settings_credits_routing_label), ROUTING_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_libraries_label), LIBRARY_CREDITS, onOpenUrl)
         CreditRow(stringResource(R.string.settings_credits_license_label), LICENSE_CREDITS, onOpenUrl)
         // RIC-210 : les adresses du site et de la politique vivent dans les ressources de chaînes,

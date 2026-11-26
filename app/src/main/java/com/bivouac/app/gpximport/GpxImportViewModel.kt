@@ -7,35 +7,56 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bivouac.app.BuildConfig
 import com.bivouac.app.R
 import com.bivouac.app.data.db.BankedTrackEntity
 import com.bivouac.app.data.db.BankedTrackRepository
 import com.bivouac.app.data.db.SavedTrackRepository
+import com.bivouac.app.data.elevation.CopernicusGlo30
+import com.bivouac.app.data.elevation.ElevationModel
+import com.bivouac.app.data.elevation.HttpRangeFetcher
+import com.bivouac.app.data.gpx.ElevationAvailability
 import com.bivouac.app.data.gpx.GpxParser
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.model.BivouacPoint
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.Segment
 import com.bivouac.app.data.model.TrackPoint
+import com.bivouac.app.data.model.reversedBivouacPoints
+import com.bivouac.app.data.model.reversedTrack
 import com.bivouac.app.data.operations.ExclusiveOperation
 import com.bivouac.app.data.operations.ExclusiveOperations
 import com.bivouac.app.data.operations.exclusiveOperationRefusalMessage
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SettingsPreferences
+import com.bivouac.app.route.BRouterEngine
+import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.EngineAvailability
+import com.bivouac.app.route.RoutingEngine
+import com.bivouac.app.route.RoutingResult
+import com.bivouac.app.route.StraightLegBuilder
+import com.bivouac.app.route.revec.RevecResult
+import com.bivouac.app.route.revec.Revectorizer
+import com.bivouac.app.ui.components.WriteFailure
+import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.map.MapLayer
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface GpxImportUiState {
@@ -61,7 +82,28 @@ sealed interface DeleteTarget {
     data class FromList(override val id: String, override val name: String) : DeleteTarget
 }
 
-class GpxImportViewModel(application: Application) : AndroidViewModel(application) {
+/**
+ * [elevationModel] (RIC-23, lot F2) : le modèle de terrain de l'estimation d'altitude, une seule
+ * instance par ViewModel ; le constructeur public (celui de la fabrique par défaut de `viewModel()`)
+ * construit celui de la création de parcours, l'autre sert aux tests, avec un faux modèle.
+ *
+ * [routingEngineFactory] (lot G2) : le moteur de routage de « Rendre la trace modifiable », construit
+ * à la demande, un par calcul ; BRouter en vrai, un faux moteur dans les tests.
+ */
+class GpxImportViewModel internal constructor(
+    application: Application,
+    private val elevationModel: ElevationModel,
+    private val routingEngineFactory: () -> RoutingEngine = { BRouterEngine(application) },
+) : AndroidViewModel(application) {
+
+    constructor(application: Application) : this(
+        application,
+        CopernicusGlo30(application.cacheDir, HttpRangeFetcher(HttpRangeFetcher.userAgent(BuildConfig.VERSION_NAME))),
+    )
+
+    private companion object {
+        const val TAG = "GpxImportViewModel"
+    }
 
     private val repository = SavedTrackRepository(application)
     private val bankRepository = BankedTrackRepository(application)
@@ -108,16 +150,15 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         applyDragPreview(points, preview)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // RIC-114 : les bornes suivent le glissement en cours (effectiveBivouacPoints), mais les
-    // coupures de la série restent celles des bivouacs VALIDÉS, comme le total (Loaded.stats) et
-    // le profil : segments et total lisent ainsi toujours la même série, et leur somme tombe
-    // exactement sur le total, glissement en cours compris.
+    // RIC-114, RIC-265 : les bornes suivent le glissement en cours (effectiveBivouacPoints) ; la
+    // série est celle de la trace entière, sans coupure : segments et total la lisent, et leur somme
+    // tombe exactement sur le total, glissement en cours compris.
     val segments: StateFlow<List<Segment>> = combine(
-        _uiState, _bivouacPoints, effectiveBivouacPoints, activeCalibration,
-    ) { state, committed, points, calibration ->
+        _uiState, effectiveBivouacPoints, activeCalibration,
+    ) { state, points, calibration ->
         val track = (state as? GpxImportUiState.Loaded)?.track
         if (track == null || points.isEmpty()) return@combine emptyList()
-        planificationSegments(track.points, committed, points, calibration)
+        planificationSegments(track.points, points, calibration)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // --- Banque de traces ---
@@ -161,6 +202,238 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissBankOpenError() {
         _bankOpenError.value = null
+    }
+
+    // RIC-23 (lot D2) : l'échec d'une écriture demandée par l'utilisateur (enregistrer, dupliquer,
+    // renommer, modifier un parcours), message commun à tous les gestes : voir WriteFailure. Posé
+    // APRÈS que l'état d'avant le geste a été conservé ; l'écran l'affiche en popup par-dessus.
+    private val _writeFailure = MutableStateFlow<WriteFailure?>(null)
+    val writeFailure: StateFlow<WriteFailure?> = _writeFailure.asStateFlow()
+
+    fun dismissWriteFailure() {
+        _writeFailure.value = null
+    }
+
+    /** Pour les écritures faites par l'écran lui-même (export GPX) : même message, même dialogue. */
+    fun reportWriteFailure(error: Throwable) {
+        _writeFailure.value = WriteFailure.of(error)
+    }
+
+    // --- RIC-23 (lot F2) : altitude estimée par le modèle de terrain ---
+
+    private val _elevationEstimateOffer = MutableStateFlow(false)
+
+    /** La proposition faite à l'import d'une trace sans altitude : vrai tant que le dialogue attend la réponse. */
+    val elevationEstimateOffer: StateFlow<Boolean> = _elevationEstimateOffer.asStateFlow()
+
+    private val _elevationEstimating = MutableStateFlow(false)
+
+    /** Une estimation est en cours (téléchargement des tuiles) : l'écran le montre. */
+    val elevationEstimating: StateFlow<Boolean> = _elevationEstimating.asStateFlow()
+
+    private val _elevationEstimateFailed = MutableStateFlow(false)
+
+    /** Le modèle n'a pas pu répondre : la trace est restée telle quelle ; l'écran le dit. */
+    val elevationEstimateFailed: StateFlow<Boolean> = _elevationEstimateFailed.asStateFlow()
+
+    private var estimationJob: Job? = null
+
+    /** Refus de la proposition (bouton, fermeture par l'extérieur ou retour système). */
+    fun declineElevationEstimate() {
+        _elevationEstimateOffer.value = false
+    }
+
+    fun dismissElevationEstimateFailure() {
+        _elevationEstimateFailed.value = false
+    }
+
+    /** L'utilisateur interrompt l'estimation en cours : rien ne s'applique, aucun message. */
+    fun cancelElevationEstimate() {
+        estimationJob?.cancel()
+    }
+
+    /**
+     * Estime l'altitude de la trace ouverte (bouton de la proposition, ou entrée du menu ⋮), voir
+     * [estimateTrackElevation]. Le réglage non libre est relu à cet instant. Échec (un seul point sans
+     * réponse) : la trace ne change pas, [elevationEstimateFailed] passe à vrai. Succès : trace
+     * recopiée (altitudes, marqueur), statistiques et segments recalculés, session persistée ; si la
+     * trace est une entrée de la banque SANS modification en attente, l'entrée est réécrite (une
+     * modification en attente resterait sinon enregistrée à l'insu de l'utilisateur : la trace reste
+     * alors « non enregistrée »). Le résultat n'est appliqué que si la trace ouverte est encore celle
+     * du départ ; l'abandon du ViewModel (écran quitté) interrompt tout.
+     */
+    fun estimateElevation() {
+        val start = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (estimationJob?.isActive == true) return
+        _elevationEstimateOffer.value = false
+        _elevationEstimating.value = true
+        estimationJob = viewModelScope.launch {
+            try {
+                val estimate = withContext(Dispatchers.IO) {
+                    estimateTrackElevation(start.track, elevationModel) { !settingsPreferences.nonFreeFeaturesDisabled.first() }
+                }
+                when (estimate) {
+                    ElevationEstimate.Disabled -> Unit
+                    ElevationEstimate.Unavailable -> _elevationEstimateFailed.value = true
+                    is ElevationEstimate.Done -> {
+                        val stats = withContext(Dispatchers.Default) { computeTotalStats(estimate.track.points) }
+                        applyEstimatedElevation(start, estimate.track, stats)
+                    }
+                }
+            } finally {
+                _elevationEstimating.value = false
+            }
+        }
+    }
+
+    private suspend fun applyEstimatedElevation(start: GpxImportUiState.Loaded, track: HikeTrack, stats: TrackStats) {
+        // Une autre trace (ou plus aucune) à l'écran depuis le départ : le résultat ne la concerne pas.
+        val current = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (current.track.points !== start.track.points) return
+        val bankedId = _currentBankedId.value
+        val points = _bivouacPoints.value
+        val rewriteEntry = bankedId != null && !_dirty.value
+        if (rewriteEntry) {
+            val name = _bankedTraces.value.firstOrNull { it.id == bankedId }?.name ?: track.name ?: ""
+            val saved = runWriting(TAG, "Échec de la réécriture d'une trace de la banque après l'estimation d'altitude") { // i18n-ok : message de journal, jamais affiché
+                withContext(Dispatchers.IO) { bankRepository.save(bankedId, name, track, points, stats) }
+            }
+            saved.exceptionOrNull()?.let {
+                // Écriture sûre : l'entrée est intacte ; la trace ouverte reste telle quelle.
+                _writeFailure.value = WriteFailure.of(it)
+                return
+            }
+        }
+        _uiState.value = current.copy(track = track, stats = stats)
+        persistCurrentStateNow()
+        if (rewriteEntry) refreshBankedTraces()
+    }
+
+    // --- RIC-23 (lot G2) : rendre la trace modifiable (revectorisation) ---
+
+    private val _revecIntro = MutableStateFlow(false)
+
+    /** Le dialogue d'entrée attend la réponse. */
+    val revecIntro: StateFlow<Boolean> = _revecIntro.asStateFlow()
+
+    private val _revecProgress = MutableStateFlow<RevecProgress?>(null)
+
+    /** Le calcul est en cours (dialogue de progression) ; null sinon. */
+    internal val revecProgress: StateFlow<RevecProgress?> = _revecProgress.asStateFlow()
+
+    private val _revecRefusal = MutableStateFlow<RoutingResult?>(null)
+
+    /**
+     * BRouter a refusé : absent ou non liable à l'entrée, ou abandon du moteur (`NotInstalled`,
+     * `NotReady`, `MissingTile`) ; l'écran montre le dialogue BRouter du lot B. Null sinon.
+     */
+    val revecRefusal: StateFlow<RoutingResult?> = _revecRefusal.asStateFlow()
+
+    private val _revecFailed = MutableStateFlow(false)
+
+    /** Échec d'une autre nature (exception hors annulation) : la trace est restée telle quelle. */
+    val revecFailed: StateFlow<Boolean> = _revecFailed.asStateFlow()
+
+    private val _revecReady = MutableStateFlow<RevecResult.Done?>(null)
+
+    /**
+     * Le résultat, session écrite sur le disque : l'écran le remet à l'écran de création puis le
+     * consomme ([consumeRevecReady]). Null sinon.
+     */
+    val revecReady: StateFlow<RevecResult.Done?> = _revecReady.asStateFlow()
+
+    private var revecJob: Job? = null
+
+    /** Entrée du menu ⋮ : trace ouverte sans points d'appui, d'au moins deux points. */
+    fun requestMakeEditable() {
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+        if (track.anchors != null || track.points.size < 2) return
+        _revecIntro.value = true
+    }
+
+    /** « Annuler » du dialogue d'entrée, fermeture par l'extérieur ou retour système. */
+    fun dismissMakeEditable() {
+        _revecIntro.value = false
+    }
+
+    /**
+     * « Convertir » : lie BRouter (moteur neuf, à la demande) ; refusé, le dialogue BRouter et rien
+     * n'est lancé. Sinon la revectorisation tourne dans viewModelScope, le calcul hors du fil
+     * principal, les tronçons droits sur le modèle de terrain de l'estimation d'altitude (même
+     * règle : réglage non libre relu à chaque tronçon). Issue : `Done` → session écrite sur le disque
+     * puis [revecReady] ; `Aborted` → [revecRefusal] ; autre exception → [revecFailed]. Le résultat
+     * n'est remis que si la trace ouverte est encore celle du départ. [RoutingEngine.unbind] dans
+     * tous les cas : réussi, annulé, abandonné ou refusé.
+     */
+    fun startMakeEditable() {
+        _revecIntro.value = false
+        val start = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (revecJob?.isActive == true || estimationJob?.isActive == true) return
+        if (start.track.anchors != null || start.track.points.size < 2) return
+        val engine = routingEngineFactory()
+        // Même lecture que l'écran de création : « pas installé », ou « pas prêt » s'il ne se lie pas.
+        val refusal = when (engine.bind()) {
+            EngineAvailability.NOT_INSTALLED -> RoutingResult.NotInstalled
+            EngineAvailability.NOT_BINDABLE -> RoutingResult.NotReady
+            EngineAvailability.BOUND -> null
+        }
+        if (refusal != null) {
+            _revecRefusal.value = refusal
+            engine.unbind()
+            return
+        }
+        _revecProgress.value = RevecProgress.START
+        revecJob = viewModelScope.launch {
+            try {
+                val straightLegs = StraightLegBuilder(elevationModel) { !settingsPreferences.nonFreeFeaturesDisabled.first() }
+                val result = withContext(Dispatchers.Default) {
+                    Revectorizer(engine, straightLegs).revectorize(start.track) { event ->
+                        _revecProgress.value = _revecProgress.value?.next(event)
+                    }
+                }
+                when (result) {
+                    is RevecResult.Aborted -> _revecRefusal.value = result.cause
+                    is RevecResult.Done -> deliverRevecResult(start, result)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Échec de la revectorisation", e) // i18n-ok : message de journal, jamais affiché
+                _revecFailed.value = true
+            } finally {
+                _revecProgress.value = null
+                engine.unbind()
+            }
+        }
+    }
+
+    // La session est écrite sur le disque avant toute ouverture : l'écran de création y relit la trace
+    // d'origine et ses bivouacs, y compris après la mort du processus (même garantie qu'au lot D3).
+    private suspend fun deliverRevecResult(start: GpxImportUiState.Loaded, result: RevecResult.Done) {
+        val current = _uiState.value as? GpxImportUiState.Loaded ?: return
+        if (current.track.points !== start.track.points) return
+        persistCurrentStateNow()
+            .onFailure { _writeFailure.value = WriteFailure.of(it) }
+            .onSuccess { _revecReady.value = result }
+    }
+
+    /** « Annuler » du dialogue de progression (fermeture par l'extérieur, retour système) : rien ne change. */
+    fun cancelMakeEditable() {
+        revecJob?.cancel()
+        _revecProgress.value = null
+    }
+
+    fun dismissRevecRefusal() {
+        _revecRefusal.value = null
+    }
+
+    fun dismissRevecFailure() {
+        _revecFailed.value = false
+    }
+
+    /** L'écran a remis le résultat à l'écran de création. */
+    fun consumeRevecReady() {
+        _revecReady.value = null
     }
 
     init {
@@ -215,7 +488,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     fun confirmNameDialog(name: String) {
         val request = _nameDialogRequest.value ?: return
         _nameDialogRequest.value = null
-        val trimmed = name.trim().ifBlank { "Trace" }
+        val trimmed = normalizedTrackName(name)
         when (request.purpose) {
             // A rename is just a save under the existing id with a new name: no separate
             // persistence path needed.
@@ -232,48 +505,86 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
             // donc échouer sur un fichier devenu illisible. Pas de _uiState.Error ici à dessein :
             // cette fonction peut s'exécuter pendant qu'une AUTRE trace est ouverte à l'écran
             // (rename depuis la liste de la banque), écraser tout l'écran pour un échec sur une
-            // entrée différente serait pire que l'absence de retour visuel. Juste empêcher le
-            // crash pour l'instant : un vrai retour utilisateur (snackbar ?) reste à définir, voir
-            // RIC-127 pour la discussion.
-            runCatching { withContext(Dispatchers.IO) { bankRepository.rename(id, name) } }
-                .onFailure { Log.e("GpxImportViewModel", "Échec du renommage d'une trace de la banque", it) }
+            // entrée différente serait pire. RIC-23 (lot D2) : le retour utilisateur est le message
+            // commun d'échec d'écriture (writeFailure), en popup ; la liste garde l'ancien nom,
+            // l'écriture étant sûre (ancien fichier et ancienne ligne intacts).
+            runWriting(TAG, "Échec du renommage d'une trace de la banque") { // i18n-ok : message de journal, jamais affiché
+                withContext(Dispatchers.IO) { bankRepository.rename(id, name) }
+            }.onFailure { _writeFailure.value = WriteFailure.of(it) }
             refreshBankedTraces()
         }
     }
+
+    /**
+     * RIC-23 (lot D) : l'entrée [id] est-elle un parcours qu'on peut rééditer (points d'appui valides
+     * dans son fichier) ? Lit tout le fichier, hors du fil principal : à n'appeler que pour la ligne
+     * dont on ouvre le menu.
+     */
+    suspend fun hasRouteAnchors(id: String): Boolean = bankRepository.hasRouteAnchors(id)
 
     fun dismissNameDialog() {
         _nameDialogRequest.value = null
     }
 
+    // RIC-23 : partagé avec openCreatedRoute, pour qu'un parcours créé se nomme exactement comme une
+    // trace ouverte puis enregistrée par le dialogue.
+    private fun normalizedTrackName(name: String): String = name.trim().ifBlank { "Trace" }
+
     // Overwrites the current banked entry (currentBankedId != null) or creates a new one.
     private fun saveToBank(name: String, thenClose: Boolean = false) {
         val state = _uiState.value as? GpxImportUiState.Loaded ?: return
         val points = _bivouacPoints.value
+        viewModelScope.launch { writeToBank(state, points, name, thenClose) }
+    }
+
+    // RIC-23 : corps de saveToBank, extrait tel quel pour que openCreatedRoute l'attende dans sa
+    // propre coroutine (sous le verrou d'import) au lieu d'en lancer une autre.
+    //
+    // Lot D2 : un échec d'écriture (message commun) laisse tout comme avant le geste : la trace reste
+    // ouverte, non enregistrée (dirty et id courant inchangés), et elle ne se ferme pas même si
+    // [thenClose] le demandait ; l'utilisateur peut réessayer par « Enregistrer ».
+    private suspend fun writeToBank(
+        state: GpxImportUiState.Loaded,
+        points: List<BivouacPoint>,
+        name: String,
+        thenClose: Boolean,
+    ) {
         val renamedTrack = state.track.copy(name = name)
-        viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) {
+        val saved = runWriting(TAG, "Échec de l'enregistrement dans la banque") { // i18n-ok : message de journal, jamais affiché
+            withContext(Dispatchers.IO) {
                 bankRepository.save(_currentBankedId.value, name, renamedTrack, points, state.stats)
             }
-            _currentBankedId.value = id
-            _uiState.value = state.copy(track = renamedTrack)
-            _dirty.value = false
-            // RIC-135 : synchronise l'auto-save avec ce lien tout de suite, sans attendre une
-            // prochaine modif : sinon un kill de l'app juste après cette sauvegarde restaure une
-            // session encore "détachée" au prochain lancement.
-            persistCurrentState()
-            refreshBankedTraces()
-            if (thenClose) performClose()
         }
+        val id = saved.getOrElse {
+            _writeFailure.value = WriteFailure.of(it)
+            return
+        }
+        _currentBankedId.value = id
+        _uiState.value = state.copy(track = renamedTrack)
+        _dirty.value = false
+        // RIC-135 : synchronise l'auto-save avec ce lien tout de suite, sans attendre une
+        // prochaine modif : sinon un kill de l'app juste après cette sauvegarde restaure une
+        // session encore "détachée" au prochain lancement.
+        persistCurrentState()
+        refreshBankedTraces()
+        if (thenClose) performClose()
     }
 
     // Always creates a new entry (new id) and switches the current session onto it.
+    // RIC-23 (lot D2) : un échec d'écriture (message commun) laisse la session sur l'entrée d'origine.
     private fun duplicateToBank(name: String) {
         val state = _uiState.value as? GpxImportUiState.Loaded ?: return
         val points = _bivouacPoints.value
         val renamedTrack = state.track.copy(name = name)
         viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) {
-                bankRepository.save(null, name, renamedTrack, points, state.stats)
+            val saved = runWriting(TAG, "Échec de la duplication dans la banque") { // i18n-ok : message de journal, jamais affiché
+                withContext(Dispatchers.IO) {
+                    bankRepository.save(null, name, renamedTrack, points, state.stats)
+                }
+            }
+            val id = saved.getOrElse {
+                _writeFailure.value = WriteFailure.of(it)
+                return@launch
             }
             _currentBankedId.value = id
             _uiState.value = state.copy(track = renamedTrack)
@@ -285,30 +596,94 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun openFromBank(id: String) {
         _uiState.value = GpxImportUiState.Loading
+        viewModelScope.launch { openBankedEntry(id) }
+    }
+
+    // Corps d'openFromBank, extrait tel quel pour qu'applyEditedRoute l'attende dans sa propre
+    // coroutine (sous le verrou d'import) après l'écriture.
+    private suspend fun openBankedEntry(id: String) {
+        // RIC-127 : un GPX illisible en banque ne doit pas crasher l'app, voir openTrack
+        // (JournalViewModel) pour le même filet côté Journal. Distinct de "introuvable en
+        // banque" (opened == null sans exception, cas légitime -> Idle).
+        val result = runCatching { withContext(Dispatchers.IO) { bankRepository.open(id) } }
+        if (result.isFailure) {
+            Log.e("GpxImportViewModel", "Échec de l'ouverture d'une trace de la banque", result.exceptionOrNull())
+            // Reste sur la liste (Idle) plutôt que GpxImportUiState.Error : les autres
+            // traces de la banque restent valides, pas de raison de les faire disparaître.
+            _uiState.value = GpxImportUiState.Idle
+            _bankOpenError.value = string(R.string.journal_error_track_unreadable)
+            return
+        }
+        val opened = result.getOrNull()
+        if (opened == null) {
+            _uiState.value = GpxImportUiState.Idle
+            return
+        }
+        val (track, points) = opened
+        _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points))
+        _bivouacPoints.value = points
+        _currentBankedId.value = id
+        _dirty.value = false
+        persistCurrentState()
+    }
+
+    /**
+     * RIC-23 (lot D) : un parcours réédité à l'écran de création. Sans écriture (rien n'a changé),
+     * l'entrée s'ouvre comme au toucher sur sa ligne. Sinon, sous le même verrou d'opérations
+     * longues que [openCreatedRoute] : écrasement de l'entrée sous son id et son nom (nouvelle trace,
+     * bivouacs replacés, statistiques recalculées sur la calibration active), puis ouverture de
+     * l'entrée par le même chemin. Même précondition : rien d'ouvert (Idle). Un échec d'écriture
+     * ramène à la liste, puis affiche le message commun d'échec d'écriture (lot D2).
+     */
+    fun applyEditedRoute(request: EditedRouteRequest) {
+        val write = request.write
+        if (write == null) {
+            when {
+                !request.fromSession -> openFromBank(request.bankedId)
+                // Lot D3 : partie de la trace ouverte et rien n'a changé : la session reste telle
+                // quelle (bivouacs et état « non enregistré » compris), rien n'est relu depuis la
+                // banque. Seul un processus tué entre-temps l'a vidée : le disque la rend alors.
+                _uiState.value is GpxImportUiState.Idle -> restoreLastTrack()
+            }
+            return
+        }
+        val previousState = _uiState.value
+        if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
+            _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
+            return
+        }
+        _uiState.value = GpxImportUiState.Loading
         viewModelScope.launch {
-            // RIC-127 : un GPX illisible en banque ne doit pas crasher l'app, voir openTrack
-            // (JournalViewModel) pour le même filet côté Journal. Distinct de "introuvable en
-            // banque" (opened == null sans exception, cas légitime -> Idle).
-            val result = runCatching { withContext(Dispatchers.IO) { bankRepository.open(id) } }
-            if (result.isFailure) {
-                Log.e("GpxImportViewModel", "Échec de l'ouverture d'une trace de la banque", result.exceptionOrNull())
-                // Reste sur la liste (Idle) plutôt que GpxImportUiState.Error : les autres
-                // traces de la banque restent valides, pas de raison de les faire disparaître.
-                _uiState.value = GpxImportUiState.Idle
-                _bankOpenError.value = string(R.string.journal_error_track_unreadable)
-                return@launch
+            try {
+                val saved = runWriting(TAG, "Échec de l'écriture d'un parcours réédité") { // i18n-ok : message de journal, jamais affiché
+                    withContext(Dispatchers.IO) {
+                        val bivouacs = write.bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
+                        bankRepository.save(
+                            request.bankedId,
+                            write.name,
+                            write.track,
+                            bivouacs,
+                            computeTotalStats(write.track.points),
+                        )
+                    }
+                }
+                saved.exceptionOrNull()?.let {
+                    // Lot D3 : partie de la trace ouverte, l'échec la rend telle quelle (sa session,
+                    // intacte, est aussi sur le disque) au lieu de ramener à la liste.
+                    when {
+                        !request.fromSession -> _uiState.value = GpxImportUiState.Idle
+                        previousState is GpxImportUiState.Loaded -> _uiState.value = previousState
+                        else -> restoreLastTrack()
+                    }
+                    refreshBankedTraces()
+                    _writeFailure.value = WriteFailure.of(it)
+                    return@launch
+                }
+                refreshBankedTraces()
+                openBankedEntry(request.bankedId)
+            } finally {
+                ExclusiveOperations.finish(ExclusiveOperation.PLANIFICATION_IMPORT)
             }
-            val opened = result.getOrNull()
-            if (opened == null) {
-                _uiState.value = GpxImportUiState.Idle
-                return@launch
-            }
-            val (track, points) = opened
-            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
-            _bivouacPoints.value = points
-            _currentBankedId.value = id
-            _dirty.value = false
-            persistCurrentState()
         }
     }
 
@@ -384,6 +759,9 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun performClose() {
+        estimationJob?.cancel()
+        revecJob?.cancel()
+        _elevationEstimateOffer.value = false
         _uiState.value = GpxImportUiState.Idle
         _bivouacPoints.value = emptyList()
         _currentBankedId.value = null
@@ -474,7 +852,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         }
         _uiState.value = GpxImportUiState.Loaded(
             plan.track,
-            computeTotalStats(plan.track.points, plan.bivouacPoints),
+            computeTotalStats(plan.track.points),
         )
         _bivouacPoints.value = plan.bivouacPoints
         _currentBankedId.value = null
@@ -498,7 +876,45 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
      * loadDuplicate(), ne peut jamais écraser une trace en cours d'édition : d'où le verrou pris
      * AVANT de rien remettre à zéro.
      */
-    fun importGpx(resolver: ContentResolver, uri: Uri) {
+    fun importGpx(resolver: ContentResolver, uri: Uri) = loadNewTrack(saveAs = null, origin = TrackLoadOrigin.IMPORTED_FILE) {
+        resolver.openInputStream(uri)?.use { GpxParser.parse(it) }
+            // i18n-ok : message d'exception technique, attrapé plus bas dans loadNewTrack et
+            // remplacé à l'écran par journal_error_track_unreadable. Il ne remonte qu'au logcat,
+            // il n'a pas à être traduit (RIC-191).
+            ?: throw IOException("Impossible d'ouvrir le fichier sélectionné")
+    }
+
+    /**
+     * RIC-23 : un parcours tracé à l'écran de création (lot B) entre en Planification par le même
+     * chemin qu'un GPX ouvert puis enregistré par le dialogue de nommage (FIRST_SAVE) : même
+     * verrou, état Loaded, persistance de la session, puis enregistrement en banque sous [name],
+     * normalisé comme au dialogue. Même précondition qu'[importGpx] : appelée quand rien n'est
+     * ouvert (Idle ou Error) ; une trace ouverte serait remplacée sans confirmation, comme par
+     * importGpx (question ouverte au rapport du lot A).
+     *
+     * Lot G2 : le résultat d'une revectorisation arrive aussi par ici, avec les bivouacs de la trace
+     * d'origine replacés ([bivouacTrackPointIndices], indices dans [track]) : nouvelle entrée de la
+     * banque, la trace ouverte (celle d'origine) est remplacée dans la session sans confirmation.
+     */
+    fun openCreatedRoute(track: HikeTrack, name: String, bivouacTrackPointIndices: List<Int> = emptyList()) =
+        loadNewTrack(
+            saveAs = normalizedTrackName(name),
+            origin = TrackLoadOrigin.CREATED_ROUTE,
+            bivouacTrackPointIndices = bivouacTrackPointIndices,
+        ) { track }
+
+    /**
+     * Corps commun d'[importGpx] et d'[openCreatedRoute]. [read] s'exécute hors du fil principal ;
+     * [saveAs] non nul enregistre aussitôt la trace chargée en banque sous ce nom, dans la même
+     * coroutine, avant de relâcher le verrou. [origin] (lot F2) décide de la proposition d'estimation
+     * d'altitude, voir [shouldOfferElevationEstimate].
+     */
+    private fun loadNewTrack(
+        saveAs: String?,
+        origin: TrackLoadOrigin,
+        bivouacTrackPointIndices: List<Int> = emptyList(),
+        read: () -> HikeTrack,
+    ) {
         if (!ExclusiveOperations.tryStart(ExclusiveOperation.PLANIFICATION_IMPORT)) {
             _uiState.value = GpxImportUiState.Error(exclusiveOperationRefusalMessage())
             return
@@ -507,28 +923,39 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _bivouacPoints.value = emptyList()
         _currentBankedId.value = null
         _dirty.value = false
+        _elevationEstimateOffer.value = false
         viewModelScope.launch {
             try {
+                // Lot G2 : les bivouacs replacés d'une revectorisation ; aucun à l'import.
+                val bivouacs = bivouacTrackPointIndices.map { BivouacPoint(UUID.randomUUID().toString(), it) }
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
-                        val track = resolver.openInputStream(uri)?.use { GpxParser.parse(it) }
-                            // i18n-ok : message d'exception technique, attrapé six lignes plus bas
-                            // et remplacé à l'écran par journal_error_track_unreadable. Il ne
-                            // remonte qu'au logcat, il n'a pas à être traduit (RIC-191).
-                            ?: throw IOException("Impossible d'ouvrir le fichier sélectionné")
-                        // Aucun bivouac à l'import, donc aucune coupure : même appel que
-                        // computeTotalStats avec une liste vide.
-                        track to computeTotalStats(track.points, emptyList())
+                        val track = read()
+                        track to computeTotalStats(track.points)
                     }
                 }
                 _uiState.value = result.fold(
-                    onSuccess = { (track, stats) -> GpxImportUiState.Loaded(track, stats) },
+                    onSuccess = { (track, stats) ->
+                        _bivouacPoints.value = bivouacs
+                        GpxImportUiState.Loaded(track, stats)
+                    },
                     onFailure = {
                         Log.e("GpxImportViewModel", "Échec de l'import GPX", it)
                         GpxImportUiState.Error(string(R.string.journal_error_track_unreadable))
                     },
                 )
                 persistCurrentStateNow()
+                val loaded = _uiState.value as? GpxImportUiState.Loaded
+                if (saveAs != null && loaded != null) writeToBank(loaded, _bivouacPoints.value, saveAs, thenClose = false)
+                // Lot F2 : une seule proposition par chargement ; le réglage est lu à cet instant.
+                if (loaded != null && shouldOfferElevationEstimate(
+                        ElevationAvailability.of(loaded.track.points),
+                        settingsPreferences.nonFreeFeaturesDisabled.first(),
+                        origin,
+                    )
+                ) {
+                    _elevationEstimateOffer.value = true
+                }
             } finally {
                 ExclusiveOperations.finish(ExclusiveOperation.PLANIFICATION_IMPORT)
             }
@@ -593,7 +1020,7 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
                 return@launch
             }
             val (track, points, bankedId) = restored
-            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points, points))
+            _uiState.value = GpxImportUiState.Loaded(track, computeTotalStats(track.points))
             _bivouacPoints.value = points
             _currentBankedId.value = bankedId
             _dirty.value = false
@@ -605,7 +1032,6 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         if (current.any { it.trackPointIndex == trackPointIndex }) return
         _bivouacPoints.value = (current + BivouacPoint(UUID.randomUUID().toString(), trackPointIndex))
             .sortedBy { it.trackPointIndex }
-        refreshTotalStatsIfBreaksChanged(current)
         _dirty.value = true
         persistCurrentState()
     }
@@ -613,7 +1039,6 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
     fun removeBivouacPoint(id: String) {
         val previous = _bivouacPoints.value
         _bivouacPoints.value = previous.filterNot { it.id == id }
-        refreshTotalStatsIfBreaksChanged(previous)
         _dirty.value = true
         persistCurrentState()
     }
@@ -624,7 +1049,32 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         _bivouacPoints.value = previous
             .map { if (it.id == id) it.copy(trackPointIndex = newTrackPointIndex) else it }
             .sortedBy { it.trackPointIndex }
-        refreshTotalStatsIfBreaksChanged(previous)
+        _dirty.value = true
+        persistCurrentState()
+    }
+
+    /**
+     * RIC-23 (lot Q) : « Inverser le parcours », entrée du menu ⋮ de la trace ouverte (au moins deux
+     * points). Même chemin dans l'autre sens, sans recalcul d'itinéraire ([reversedTrack]) : points,
+     * points d'appui et bivouacs retournés, horodatages retirés ; statistiques recalculées par le
+     * chemin habituel (D+ et D- s'échangent, la durée est réestimée).
+     *
+     * Comme un bivouac posé ou déplacé, c'est une modification EN MÉMOIRE : [dirty] passe à vrai, la
+     * session automatique est persistée, et RIEN n'est écrit dans la banque tant que l'utilisateur
+     * n'enregistre pas (fermer passe par la confirmation existante, le fichier reste intact). Ce n'est
+     * donc pas le patron de [estimateElevation], qui réécrit l'entrée de la banque d'office quand rien
+     * n'est en attente. Une estimation d'altitude en cours est abandonnée de fait : son résultat ne
+     * s'applique qu'à la trace d'origine.
+     */
+    fun reverseOpenTrack() {
+        val state = _uiState.value as? GpxImportUiState.Loaded ?: return
+        val track = state.track
+        if (track.points.size < 2) return
+        val reversed = reversedTrack(track)
+        val bivouacs = reversedBivouacPoints(_bivouacPoints.value, track.points.size)
+        _dragPreview.value = null
+        _bivouacPoints.value = bivouacs
+        _uiState.value = state.copy(track = reversed, stats = computeTotalStats(reversed.points))
         _dirty.value = true
         persistCurrentState()
     }
@@ -646,11 +1096,38 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { persistCurrentStateNow() }
     }
 
-    private suspend fun persistCurrentStateNow() {
-        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+    // Lot D3 : écritures de la session sérialisées, et état lu une fois le verrou pris : l'écriture
+    // qui finit en dernier est toujours celle de l'état le plus récent (flushSession en dépend).
+    private val sessionWriteLock = Mutex()
+
+    private suspend fun persistCurrentStateNow(): Result<Unit> = sessionWriteLock.withLock {
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return@withLock Result.success(Unit)
         val points = _bivouacPoints.value
         val bankedId = _currentBankedId.value
-        withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
+        // RIC-23 (lot D2) : tourne à chaque geste, aucun dialogue : un échec est journalisé et l'app
+        // ne plante plus. La session précédente reste entière sur le disque (écriture sûre).
+        runWriting(TAG, "Échec de l'enregistrement automatique de la session de Planification") { // i18n-ok : message de journal, jamais affiché
+            withContext(Dispatchers.IO) { repository.save(track, points, bankedId) }
+        }
+    }
+
+    /**
+     * RIC-23 (lot D3) : « Modifier le parcours » depuis la trace ouverte. Le mode modification relit la
+     * session sur le DISQUE (elle y survit à la mort du processus) : on l'y écrit donc entièrement
+     * d'abord, en attendant la fin de l'écriture ([persistCurrentStateNow] suspend jusqu'au renommage
+     * du fichier et à la ligne Room), puis seulement [onReady] ouvre l'écran avec l'id de l'entrée.
+     * Un échec d'écriture n'ouvre rien : message commun d'échec d'écriture. Sans effet si la trace
+     * ouverte n'est pas une entrée de la banque portant des points d'appui.
+     */
+    fun requestEditOpenRoute(onReady: (bankedId: String) -> Unit) {
+        val id = _currentBankedId.value ?: return
+        val track = (_uiState.value as? GpxImportUiState.Loaded)?.track ?: return
+        if (track.anchors == null) return
+        viewModelScope.launch {
+            persistCurrentStateNow()
+                .onFailure { _writeFailure.value = WriteFailure.of(it) }
+                .onSuccess { if (_currentBankedId.value == id) onReady(id) }
+        }
     }
 
     fun previewBivouacDrag(id: String, trackPointIndex: Int) {
@@ -663,50 +1140,33 @@ class GpxImportViewModel(application: Application) : AndroidViewModel(applicatio
             .sortedBy { it.trackPointIndex }
     }
 
-    private fun computeTotalStats(points: List<TrackPoint>, bivouacs: List<BivouacPoint>): TrackStats =
-        planificationTotalStats(points, bivouacs, activeCalibration.value)
-
-    /**
-     * RIC-114 : Loaded.stats est un instantané pris à l'ouverture, mais ses coupures dépendent des
-     * bivouacs : retirer ou déplacer celui d'une coupure d'enregistrement change la série. Sans ce
-     * recalcul, la somme des segments (qui suivent les bivouacs) ne tomberait plus sur le total.
-     * Rien n'est recalculé quand les coupures ne changent pas, le cas courant.
-     */
-    private fun refreshTotalStatsIfBreaksChanged(previous: List<BivouacPoint>) {
-        val state = _uiState.value as? GpxImportUiState.Loaded ?: return
-        val points = state.track.points
-        if (planificationSeriesBreaks(points, previous) == planificationSeriesBreaks(points, _bivouacPoints.value)) return
-        _uiState.value = state.copy(stats = computeTotalStats(points, _bivouacPoints.value))
-    }
+    private fun computeTotalStats(points: List<TrackPoint>): TrackStats =
+        planificationTotalStats(points, activeCalibration.value)
 }
 
 /**
- * RIC-114 : statistiques d'un segment de Planification = plage d'index de la série commune de la
- * trace ENTIÈRE, et non plus un `compute` sur chaque sous-liste (qui relissait chaque segment
+ * RIC-114, RIC-265 : statistiques d'un segment de Planification = plage d'index de la série commune
+ * de la trace ENTIÈRE, et non un `compute` sur chaque sous-liste (qui relisait chaque segment
  * séparément, bords tronqués à chaque bivouac) : les deltas se partitionnent et la distance se
- * télescope, donc la somme des segments égale [planificationTotalStats], exactement. Coupures de
- * la série : celles des bivouacs validés [committed] ; bornes : [bivouacs], glissement en cours
- * compris (voir GpxImportViewModel.segments). Pur, pour être testé sans ViewModel.
+ * télescope, donc la somme des segments égale [planificationTotalStats], exactement. Un parcours de
+ * la Planification est purement géométrique : la série n'a aucune coupure, les heures des points ne
+ * sont pas lues. Bornes : [bivouacs], glissement en cours compris (voir GpxImportViewModel.segments).
+ * Pur, pour être testé sans ViewModel.
  */
 internal fun planificationSegments(
     points: List<TrackPoint>,
-    committed: List<BivouacPoint>,
     bivouacs: List<BivouacPoint>,
     calibration: SpeedCalibration,
 ): List<Segment> {
-    val series = TrackStatsCalculator.series(points, planificationSeriesBreaks(points, committed))
+    val series = TrackStatsCalculator.series(points)
     val boundaries = listOf(0) + bivouacs.map { it.trackPointIndex } + listOf(points.lastIndex)
     return boundaries.zipWithNext { start, end ->
         Segment(points.subList(start, end + 1), series.statsBetween(start, end, calibration))
     }
 }
 
-/** RIC-114 : le total de la Planification, sur la même série que les segments et le profil. */
+/** RIC-114, RIC-265 : le total de la Planification, sur la même série (sans coupure) que les segments et le profil. */
 internal fun planificationTotalStats(
     points: List<TrackPoint>,
-    bivouacs: List<BivouacPoint>,
     calibration: SpeedCalibration,
-): TrackStats = TrackStatsCalculator.compute(points, calibration, planificationSeriesBreaks(points, bivouacs))
-
-private fun planificationSeriesBreaks(points: List<TrackPoint>, bivouacs: List<BivouacPoint>): Set<Int> =
-    DayJunctions.planificationSeriesBreaks(points, bivouacs.map { it.trackPointIndex })
+): TrackStats = TrackStatsCalculator.compute(points, calibration)

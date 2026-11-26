@@ -23,17 +23,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.bivouac.app.bilan.BilanScreen
 import com.bivouac.app.bilan.JournalOpenRequest
 import com.bivouac.app.data.prefs.AppSectionPreferences
+import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.journal.DuplicatePlanRequest
+import com.bivouac.app.route.CreatedRouteRequest
+import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.RouteCreationViewModel
+import com.bivouac.app.route.revec.RevecResult
 import com.bivouac.app.ui.gpximport.GpxImportScreen
 import com.bivouac.app.ui.journal.JournalScreen
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.UniverseChoiceDialog
+import com.bivouac.app.ui.route.RouteCreationScreen
+import com.bivouac.app.ui.route.creationOpeningPosition
 import com.bivouac.app.ui.settings.SettingsScreen
 import com.bivouac.app.ui.settings.StorageUsageScreen
 import com.bivouac.app.ui.startup.ElevationBackfillGate
@@ -47,6 +56,33 @@ private const val JOURNAL_CALIBRATION_ROUTE = "journal_calibration"
 // RIC-140 : sous-écran des Réglages, comme JOURNAL_CALIBRATION_ROUTE ci-dessus : pas une section,
 // donc absent du menu de navigation, et joignable seulement depuis la ligne « Espace utilisé ».
 private const val STORAGE_USAGE_ROUTE = "reglages_espace_utilise"
+
+// RIC-23 : écran de création de parcours, plein écran sans en-tête de section, comme
+// STORAGE_USAGE_ROUTE : joignable depuis l'écran vide de Planification, dont on revient par le
+// retour système ou, une fois le parcours enregistré, par la remise à la Planification.
+// Lot D : le même écran en mode modification, avec l'id de l'entrée de la banque en argument
+// optionnel (RouteCreationViewModel.ARG_BANKED_ID) ; sans argument, c'est la création.
+private const val ROUTE_CREATION_ROUTE = "planification_creation_parcours"
+private const val ROUTE_CREATION_PATTERN =
+    "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}={${RouteCreationViewModel.ARG_BANKED_ID}}" +
+        "&${RouteCreationViewModel.ARG_FROM_SESSION}={${RouteCreationViewModel.ARG_FROM_SESSION}}" +
+        "&${RouteCreationViewModel.ARG_REVEC}={${RouteCreationViewModel.ARG_REVEC}}"
+
+// Lot D3 : et l'argument booléen ARG_FROM_SESSION, vrai quand la modification part de la trace ouverte
+// (la session fait alors foi, pas l'entrée de la banque) ; faux par défaut.
+// Lot G2 : et l'argument booléen ARG_REVEC, vrai pour ouvrir le résultat d'une revectorisation ; faux
+// par défaut.
+
+/** Lot G2 : la destination du mode résultat d'une revectorisation. */
+private const val ROUTE_REVEC_DESTINATION = "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_REVEC}=true"
+
+/**
+ * La destination du mode modification d'une entrée de la banque ; [bankedId] est un UUID, rien à
+ * encoder de plus. [fromSession] : lot D3, la modification part de la trace ouverte.
+ */
+private fun routeEditDestination(bankedId: String, fromSession: Boolean = false) =
+    "$ROUTE_CREATION_ROUTE?${RouteCreationViewModel.ARG_BANKED_ID}=${Uri.encode(bankedId)}" +
+        "&${RouteCreationViewModel.ARG_FROM_SESSION}=$fromSession"
 
 /**
  * RIC-168 : un lot d'URI GPX entrant, associé à un numéro de génération.
@@ -132,6 +168,19 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
     // écrans possède durablement.
     var pendingDuplicate by remember { mutableStateOf<DuplicatePlanRequest?>(null) }
 
+    // RIC-23 : même patron, pour un parcours terminé à l'écran de création : la trace assemblée et
+    // son nom, remis à la Planification qui l'ouvre (GpxImportViewModel.openCreatedRoute).
+    var pendingCreatedRoute by remember { mutableStateOf<CreatedRouteRequest?>(null) }
+
+    // RIC-23 (lot D) : même patron, pour un parcours réédité : l'écriture et l'ouverture de l'entrée
+    // sont faites par la Planification (GpxImportViewModel.applyEditedRoute).
+    var pendingEditedRoute by remember { mutableStateOf<EditedRouteRequest?>(null) }
+
+    // RIC-23 (lot G2) : même patron, dans l'autre sens : le résultat d'une revectorisation, remis par
+    // la Planification à l'écran de création (mode résultat), qui le consomme une fois. Après la mort
+    // du processus il n'est plus là : l'écran restaure alors son brouillon par le squelette.
+    var pendingRevecResult by remember { mutableStateOf<RevecResult.Done?>(null) }
+
     // RIC-19 : même patron que pendingDuplicate ci-dessus : un clic sur un record du Bilan doit
     // ouvrir une trace précise du Journal, et ces deux écrans ne se voient jamais autrement que par
     // MainActivity (chacun son ViewModel).
@@ -210,6 +259,29 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 onSectionSelected = ::onSectionSelected,
                 pendingDuplicate = pendingDuplicate,
                 onPendingDuplicateConsumed = { pendingDuplicate = null },
+                onCreateRouteClick = { bankView ->
+                    // Lot O : la position d'ouverture est écrite AVANT de naviguer, pour que la carte de
+                    // création la lise à sa création et ne montre jamais l'ancienne vue puis ne saute.
+                    coroutineScope.launch {
+                        val prefs = MapLayerPreferences(context.applicationContext)
+                        val last = prefs.creationMapPosition.first()
+                        val opening = creationOpeningPosition(bankView?.position, bankView?.moved == true, last)
+                        if (opening != null && opening != last) prefs.setCreationMapPosition(opening)
+                        navController.navigate(ROUTE_CREATION_ROUTE) { launchSingleTop = true }
+                    }
+                },
+                onEditRouteClick = { bankedId -> navController.navigate(routeEditDestination(bankedId)) { launchSingleTop = true } },
+                onEditOpenRouteClick = { bankedId ->
+                    navController.navigate(routeEditDestination(bankedId, fromSession = true)) { launchSingleTop = true }
+                },
+                pendingCreatedRoute = pendingCreatedRoute,
+                onPendingCreatedRouteConsumed = { pendingCreatedRoute = null },
+                pendingEditedRoute = pendingEditedRoute,
+                onPendingEditedRouteConsumed = { pendingEditedRoute = null },
+                onMakeEditableReady = { result ->
+                    pendingRevecResult = result
+                    navController.navigate(ROUTE_REVEC_DESTINATION) { launchSingleTop = true }
+                },
             )
         }
         composable(AppSection.JOURNAL.route) {
@@ -257,6 +329,42 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
             StorageUsageScreen(
                 modifier = Modifier.fillMaxSize(),
                 onBack = { navController.popBackStack() },
+            )
+        }
+        // RIC-23 : le RouteCreationViewModel vit avec cette entrée de la pile : il disparaît quand
+        // l'écran se ferme, sans brouillon laissé derrière.
+        composable(
+            ROUTE_CREATION_PATTERN,
+            arguments = listOf(
+                navArgument(RouteCreationViewModel.ARG_BANKED_ID) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument(RouteCreationViewModel.ARG_FROM_SESSION) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+                navArgument(RouteCreationViewModel.ARG_REVEC) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
+        ) {
+            RouteCreationScreen(
+                modifier = Modifier.fillMaxSize(),
+                onClose = { navController.popBackStack() },
+                onRouteDone = { request ->
+                    pendingCreatedRoute = request
+                    navController.popBackStack()
+                },
+                onRouteEdited = { request ->
+                    pendingEditedRoute = request
+                    navController.popBackStack()
+                },
+                onSectionSelected = ::onSectionSelected,
+                pendingRevecResult = pendingRevecResult,
+                onPendingRevecResultConsumed = { pendingRevecResult = null },
             )
         }
         // Not an AppSection: only reachable from Réglages' "Choisir les traces" (BIV-16), never

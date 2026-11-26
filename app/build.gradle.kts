@@ -187,8 +187,8 @@ android {
         // largeur, donc à regarder sur tablette) et le réseau (ECH et Certificate Transparency
         // activés par défaut, donc à vérifier en chargeant les trois couches de tuiles).
         targetSdk = 37
-        versionCode = 18
-        versionName = "2.7.2"
+        versionCode = 19
+        versionName = "2.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "ESRI_API_KEY", "\"$esriApiKey\"")
         // RIC-201 : BUILD_DATE n'est plus ici -- valeur différente par buildType, voir le
@@ -308,6 +308,10 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        // RIC-23 : client du service de routage de BRouter, par son interface AIDL
+        // (src/main/aidl/btools/routingapp/IBRouterService.aidl). AGP 8+ ne compile plus l'AIDL
+        // sans cette ligne.
+        aidl = true
     }
     // RIC-187 (lot 0 du chantier i18n RIC-24) : deux contentDescription de l'inventaire
     // (planification_bivouac_count_description, journal_list_bivouac_nights_description) sont
@@ -592,6 +596,14 @@ dependencies {
     // l'app ne cible plus.
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.test:core:1.6.1")
+    // RIC-23 (lot D) : un test Compose sous Robolectric (BankFloatingButtonsTest) lit la largeur des
+    // boutons flottants image par image. Mêmes artefacts que androidTest, déjà dans le cache ;
+    // ui-test-manifest (debugImplementation ci-dessous) déclare l'activité d'hébergement.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Épinglés comme en androidTest (RIC-116) : sans eux, ui-test-junit4 tire des versions absentes du cache.
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation(libs.ui.tooling)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     androidTestImplementation("junit:junit:4.13.2")

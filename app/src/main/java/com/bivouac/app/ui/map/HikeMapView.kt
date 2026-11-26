@@ -73,6 +73,7 @@ import com.bivouac.app.data.model.TrackPoint
 import com.bivouac.app.data.photo.PhotoAdjustments
 import com.bivouac.app.data.photo.adjustedBy
 import com.bivouac.app.data.photo.adjustments
+import com.bivouac.app.data.prefs.SavedMapPosition
 import com.bivouac.app.ui.components.formatGroupedInt
 import com.bivouac.app.ui.components.formatKm1
 import java.io.File
@@ -84,7 +85,6 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
-import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -97,6 +97,7 @@ import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -106,15 +107,19 @@ import org.osmdroid.views.overlay.infowindow.InfoWindow
 
 // Already roughly France's geographic centroid: the empty-state view previously looked
 // "centered on all of Europe" only because of the wide default zoom below, not the center point.
-private const val DEFAULT_CENTER_LAT = 46.6
-private const val DEFAULT_CENTER_LON = 2.5
+internal const val DEFAULT_CENTER_LAT = 46.6
+internal const val DEFAULT_CENTER_LON = 2.5
 // Tighter framing for a French locale; a generic wider view otherwise. A real per-country default
 // isn't worth building before the app is actually localized (cf. i18n backlog item); a simple
 // FR/non-FR split covers the only locale that matters today.
 private const val DEFAULT_ZOOM_FRANCE = 6.3
 private const val DEFAULT_ZOOM_WORLD = 5.5
-private const val MIN_ZOOM = 3.0
-private const val MAX_ZOOM = 19.0
+internal const val MIN_ZOOM = 3.0
+internal const val MAX_ZOOM = 19.0
+
+// RIC-23 : le zoom d'ouverture par défaut, partagé avec l'écran de création de parcours.
+internal fun defaultMapZoom(): Double =
+    if (Locale.getDefault().country == "FR") DEFAULT_ZOOM_FRANCE else DEFAULT_ZOOM_WORLD
 
 // Fraction of the shorter map-view side kept as empty margin around the track on auto-fit,
 // so the track never touches the screen edges.
@@ -126,7 +131,7 @@ private const val LOOP_THRESHOLD_METERS = 50.0
 private const val SINGLE_POINT_SPAN_DEGREES = 0.01
 
 // How close (in dp) a tap needs to land next to the track line to register as "add a point here".
-private const val TRACK_TAP_TOLERANCE_DP = 24f
+internal const val TRACK_TAP_TOLERANCE_DP = 24f
 
 // Flèches de direction sur les traces (BIV-46, plus limitées aux boucles depuis la retouche
 // RIC-139, voir directionArrowsEligible).
@@ -229,12 +234,16 @@ private class ActiveClusterState(var photoIds: Set<Long>? = null)
 // CopyrightOverlay's behavior (re-reads the active tile source's notice every frame, so layer
 // switches update it automatically; same top-left anchor via xOffset/yOffset) but lays the text
 // out with StaticLayout so it wraps to the map's width instead of overflowing it.
-private class WrappingCopyrightOverlay(context: Context) : Overlay() {
+internal class WrappingCopyrightOverlay(context: Context) : Overlay() {
     private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 10f * context.resources.displayMetrics.density
     }
     var xOffset = 0
     var yOffset = 0
+
+    // RIC-23 : marge supplémentaire à droite, pour ne pas passer sous les contrôles de l'écran de
+    // création de parcours. 0 partout ailleurs : le comportement d'origine.
+    var endInsetPx = 0
 
     fun setOffset(xOffset: Int, yOffset: Int) {
         this.xOffset = xOffset
@@ -253,7 +262,7 @@ private class WrappingCopyrightOverlay(context: Context) : Overlay() {
         } else {
             AndroidColor.BLACK
         }
-        val maxWidth = mapView.width - xOffset * 2
+        val maxWidth = mapView.width - xOffset * 2 - endInsetPx
         if (maxWidth <= 0) return
         val layout = StaticLayout.Builder
             .obtain(notice, 0, notice.length, textPaint, maxWidth)
@@ -285,6 +294,9 @@ fun HikeMapView(
     // How much of the map's own height, from the top, isn't covered by the sheet right now.
     // Int.MAX_VALUE means "unknown/uncovered": fitting then behaves exactly as before.
     visibleHeightPx: Int,
+    // RIC-23, lot N : hauteur, depuis le haut de la vue, couverte en haut (barre d'état sous laquelle la
+    // carte passe en bord à bord). 0 : rien n'est couvert, cadrage inchangé.
+    topInsetPx: Int = 0,
     onTrackTapped: (trackPointIndex: Int) -> Unit,
     onBivouacMoved: (id: String, trackPointIndex: Int) -> Unit,
     onBivouacDragPreview: (id: String, trackPointIndex: Int) -> Unit,
@@ -295,9 +307,8 @@ fun HikeMapView(
     // coupures entre fichiers. Affichés pour situer les nuits, jamais déplaçables.
     bivouacsReadOnly: Boolean = false,
     // Journal : dernier point de chaque jour qui s'achève, sur une sortie de plusieurs fichiers.
-    // Planification : les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks,
-    // RIC-223), pas tous les bivouacs. Ne sert qu'au dessin : recordingGaps n'en garde que celles
-    // de plus de 50 m.
+    // Planification (RIC-265) : toujours vide, un parcours est purement géométrique. Ne sert qu'au
+    // dessin : recordingGaps n'en garde que celles de plus de 50 m.
     dayBoundaryIndices: List<Int> = emptyList(),
     // RIC-114 : coupures de la série commune (voir TrackSeries), calculées par l'appelant avec le
     // même helper que son profil et ses statistiques : la bulle du curseur et le rayon des photos
@@ -306,6 +317,10 @@ fun HikeMapView(
     statsParameters: TrackStatsParameters = TrackStatsParameters.DEFAULT,
     cursorIndex: Int? = null,
     onCursorChanged: (trackPointIndex: Int) -> Unit = {},
+    // RIC-23 (lot P1) : faux en Planification, où le curseur est posé depuis le profil seulement. Son
+    // repère n'y prend alors aucun toucher de la carte (ni toucher, ni appui long, ni glissement) :
+    // le toucher du tracé pose un bivouac, l'appui long en déplace un. Vrai par défaut : Journal inchangé.
+    cursorInteractive: Boolean = true,
     // RIC-43 : marqueurs photo, un par entrée avec positionPointIndex non nul (les autres
     // n'apparaissent que dans la galerie). Un tap déplace le curseur : voir photoMarker.
     photos: List<LoggedTrackPhotoEntity> = emptyList(),
@@ -336,6 +351,12 @@ fun HikeMapView(
     // Remplace la coloration unie du tracé par une coloration par tronçon, ajoute les marqueurs de
     // pause et masque les marqueurs photo (voir renderTrack).
     analysisData: AnalysisMapData? = null,
+    // RIC-23 (lot O) : non nul, relève la vue de la carte (Planification sans parcours ouvert). Par défaut
+    // rien n'est relevé : Journal et Planification avec parcours ouvert ne changent pas.
+    viewportReporter: MapViewportReporter? = null,
+    // RIC-23 (lot R3) : le début de chaque passage difficile du parcours ouvert (Planification) : un repère « ! »
+    // inerte, comme en création. Vide par défaut : Journal et banque ne changent pas.
+    difficultMarkers: List<TrackPoint> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -343,11 +364,35 @@ fun HikeMapView(
         MapView(context).apply {
             setTileSource(selectedLayer.tileSource)
             setMultiTouchControls(true)
+            // RIC-23, lot E : pas de boutons de zoom osmdroid, ils chevauchaient le bouton du bas
+            // sur l'écran de création et le tiroir les recouvrait en Planification.
+            zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             setMinZoomLevel(MIN_ZOOM)
             setMaxZoomLevel(MAX_ZOOM)
-            val defaultZoom = if (Locale.getDefault().country == "FR") DEFAULT_ZOOM_FRANCE else DEFAULT_ZOOM_WORLD
-            controller.setZoom(defaultZoom)
+            controller.setZoom(defaultMapZoom())
             controller.setCenter(GeoPoint(DEFAULT_CENTER_LAT, DEFAULT_CENTER_LON))
+        }
+    }
+    if (viewportReporter != null) {
+        DisposableEffect(mapView, viewportReporter) {
+            val firstLayout = MapView.OnFirstLayoutListener { _, _, _, _, _ ->
+                viewportReporter.onFirstLayout(mapView.currentViewport())
+            }
+            mapView.addOnFirstLayoutListener(firstLayout)
+            // Relevée à chaque événement, sans debounce : le tap peut suivre le geste de quelques ms.
+            val viewListener = object : MapListener {
+                override fun onScroll(event: ScrollEvent?): Boolean {
+                    viewportReporter.onViewChanged(mapView.currentViewport())
+                    return false
+                }
+
+                override fun onZoom(event: ZoomEvent?): Boolean {
+                    viewportReporter.onViewChanged(mapView.currentViewport())
+                    return false
+                }
+            }
+            mapView.addMapListener(viewListener)
+            onDispose { mapView.removeMapListener(viewListener) }
         }
     }
     val cursorInfoWindow = remember(mapView) { CursorInfoWindow(mapView) }
@@ -467,14 +512,14 @@ fun HikeMapView(
                 val shouldFit = trackChanged || recenterRequested || heightJustBecameKnown
                 distanceCache.bind(seriesBreaks, statsParameters)
                 renderTrack(
-                    view, track, bivouacPoints, bivouacsReadOnly, dayBoundaryIndices, shouldFit, visibleHeightPx,
+                    view, track, bivouacPoints, bivouacsReadOnly, dayBoundaryIndices, shouldFit, visibleHeightPx, topInsetPx,
                     onTrackTapped, onBivouacMoved, onBivouacDragPreview,
-                    cursorIndex, onCursorChanged, cursorInfoWindow, cursorDragState, activeClusterState,
+                    cursorIndex, onCursorChanged, cursorInteractive, cursorInfoWindow, cursorDragState, activeClusterState,
                     distanceCache, photoIconCache,
                     photos, missingPhotoIds, onCursorCleared, onPhotoBubbleClick,
                     photoPlacementTarget, onPhotoPlacementDrag,
                     multiTracks, highlightedTrackId, onTraceTapped, copyrightOverlay,
-                    analysisData,
+                    analysisData, difficultMarkers,
                 )
                 pendingHeightCorrection.value = when {
                     trackChanged || recenterRequested -> visibleHeightPx == Int.MAX_VALUE
@@ -499,7 +544,7 @@ fun HikeMapView(
 }
 
 @Composable
-private fun EsriAttributionLink(modifier: Modifier = Modifier) {
+internal fun EsriAttributionLink(modifier: Modifier = Modifier) {
     // RIC-188 (lot 1 i18n) : la mention affichée vient de la ressource et non plus de la métadonnée
     // de la source de tuiles. Même valeur dans les deux langues, Esri l'exige telle quelle (BIV-63),
     // mais elle vit désormais au même endroit que tous les autres textes d'écran. Voir le commentaire
@@ -563,6 +608,50 @@ internal fun placementModeOverlayRules(placementActive: Boolean, bivouacsReadOnl
         cursorBubbleReopens = !placementActive,
     )
 
+/**
+ * Trait de trace : ligne [widthDp] de la couleur [colorRes], continue ou en pointillés. Extrait de
+ * renderTrack (RIC-23) pour que l'écran de création de parcours dessine exactement le même trait,
+ * liseré blanc compris (un premier trait épais en `track_line_outline`, puis le trait lui-même).
+ *
+ * Sans écouteur, Polyline retombe sur le comportement par défaut d'osmdroid (une bulle vide) à tout
+ * toucher qui tombe sur la ligne : l'écouteur ci-dessous le consomme sans rien afficher.
+ */
+internal fun trackPolyline(
+    mapView: MapView,
+    pts: List<GeoPoint>,
+    @androidx.annotation.ColorRes colorRes: Int,
+    widthDp: Float,
+    dashed: Boolean,
+): Polyline = trackPolylineColored(mapView, pts, ContextCompat.getColor(mapView.context, colorRes), widthDp, dashed)
+
+/** Comme [trackPolyline], avec une couleur ARGB déjà résolue (le tracé estompé d'un itinéraire, RIC-258 lot R2b). */
+internal fun trackPolylineColored(
+    mapView: MapView,
+    pts: List<GeoPoint>,
+    @androidx.annotation.ColorInt color: Int,
+    widthDp: Float,
+    dashed: Boolean,
+): Polyline {
+    val context = mapView.context
+    val density = context.resources.displayMetrics.density
+    return Polyline(mapView).apply {
+        setPoints(pts)
+        paint.apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = widthDp * density
+            strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            pathEffect = if (dashed) {
+                DashPathEffect(floatArrayOf(6f * density, 6f * density), 0f)
+            } else {
+                null
+            }
+        }
+        setOnClickListener { _, _, _ -> true }
+    }
+}
+
 private fun renderTrack(
     mapView: MapView,
     track: HikeTrack?,
@@ -571,11 +660,13 @@ private fun renderTrack(
     dayBoundaryIndices: List<Int>,
     shouldFit: Boolean,
     visibleHeightPx: Int,
+    topInsetPx: Int,
     onTrackTapped: (Int) -> Unit,
     onBivouacMoved: (String, Int) -> Unit,
     onBivouacDragPreview: (String, Int) -> Unit,
     cursorIndex: Int?,
     onCursorChanged: (Int) -> Unit,
+    cursorInteractive: Boolean,
     cursorInfoWindow: CursorInfoWindow,
     cursorDragState: CursorDragState,
     activeClusterState: ActiveClusterState,
@@ -592,6 +683,7 @@ private fun renderTrack(
     onTraceTapped: (String) -> Unit,
     copyrightOverlay: WrappingCopyrightOverlay,
     analysisData: AnalysisMapData?,
+    difficultMarkers: List<TrackPoint>,
 ) {
     // onCursorChanged deliberately updates Compose on every snapped point so the elevation
     // profile follows live. Do not let that recomposition destroy osmdroid's current drag.
@@ -617,7 +709,7 @@ private fun renderTrack(
     cursorInfoWindow.close()
 
     if (multiTracks.isNotEmpty()) {
-        renderMultiTracks(mapView, multiTracks, highlightedTrackId, shouldFit, visibleHeightPx, onTraceTapped)
+        renderMultiTracks(mapView, multiTracks, highlightedTrackId, shouldFit, visibleHeightPx, topInsetPx, onTraceTapped)
         mapView.invalidate()
         return
     }
@@ -660,22 +752,7 @@ private fun renderTrack(
     val suppressDefaultInfoWindow = Polyline.OnClickListener { _, _, _ -> true }
 
     fun strokedPolyline(pts: List<GeoPoint>, colorRes: Int, widthDp: Float, dashed: Boolean) =
-        Polyline(mapView).apply {
-            setPoints(pts)
-            paint.apply {
-                color = ContextCompat.getColor(context, colorRes)
-                style = Paint.Style.STROKE
-                strokeWidth = widthDp * density
-                strokeCap = if (dashed) Paint.Cap.BUTT else Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                pathEffect = if (dashed) {
-                    DashPathEffect(floatArrayOf(6f * density, 6f * density), 0f)
-                } else {
-                    null
-                }
-            }
-            setOnClickListener(suppressDefaultInfoWindow)
-        }
+        trackPolyline(mapView, pts, colorRes, widthDp, dashed)
 
     // Une nuit où l'enregistrement a été coupé loin du camp laisse deux points distants que rien
     // ne relie réellement. Le tracé s'interrompt donc entre eux, et un pointillé prend le relais :
@@ -766,7 +843,7 @@ private fun renderTrack(
     // premier layout, et la projection reste dégénérée pendant ce rendu-là. C'est le MapListener
     // qui rattrape, comme avant.
     if (shouldFit) {
-        fitToTrack(mapView, geoPoints, visibleHeightPx)
+        fitToTrack(mapView, geoPoints, visibleHeightPx, topInsetPx)
     }
 
     // RIC-171 : une photo retirée de la carte n'a plus de marqueur ni de place dans la bulle/le
@@ -852,6 +929,10 @@ private fun renderTrack(
     // true, donc draggable était déjà toujours false ici pendant ce mode ; ce garde-fou explicite
     // évite que ça cesse d'être vrai par accident si un futur écran combine les deux autrement, sans
     // changer le comportement actuel d'un seul bit.
+    // RIC-23 (lot R3) : les repères « ! » des passages difficiles, sous les bivouacs et le curseur, et transparents
+    // aux touchers (hitTest toujours faux) : ils ne gênent ni la pose d'un bivouac sur la trace (le toucher descend
+    // jusqu'à trackTapOverlay) ni le glissement d'un bivouac.
+    addDifficultMarkers(mapView, difficultMarkers)
     bivouacPoints.forEach { bivouac ->
         mapView.overlays.add(
             bivouacMarker(
@@ -887,7 +968,8 @@ private fun renderTrack(
             cursorMarker(
                 mapView, points, geoPoints, cursorIndex, density, onCursorChangedClearingCluster,
                 cursorInfoWindow, cursorDragState, distanceCache, mapVisiblePhotos, missingPhotoIds,
-                draggable = overlayRules.cursorDraggable,
+                draggable = overlayRules.cursorDraggable && cursorInteractive,
+                inert = !cursorInteractive,
             ),
         )
         // RIC-185 : pas de réouverture pendant le mode placement (overlayRules.cursorBubbleReopens).
@@ -1068,6 +1150,7 @@ private fun renderMultiTracks(
     highlightedTrackId: String?,
     shouldFit: Boolean,
     visibleHeightPx: Int,
+    topInsetPx: Int,
     onTraceTapped: (String) -> Unit,
 ) {
     val context = mapView.context
@@ -1114,7 +1197,7 @@ private fun renderMultiTracks(
     }
 
     if (shouldFit && allGeoPoints.isNotEmpty()) {
-        fitToTrack(mapView, allGeoPoints, visibleHeightPx)
+        fitToTrack(mapView, allGeoPoints, visibleHeightPx, topInsetPx)
     }
 }
 
@@ -1607,8 +1690,9 @@ private fun cursorMarker(
     photos: List<LoggedTrackPhotoEntity>,
     missingPhotoIds: Set<Long>,
     draggable: Boolean,
+    inert: Boolean = false,
 ): Marker {
-    val marker = CursorDragMarker(mapView)
+    val marker = CursorDragMarker(mapView, inert)
     marker.position = geoPoints[cursorIndex]
     marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
     marker.icon = ContextCompat.getDrawable(mapView.context, R.drawable.ic_marker_cursor)
@@ -1655,6 +1739,56 @@ private fun cursorMarker(
         }
     })
     return marker
+}
+
+/**
+ * RIC-23 (lot P2) : le repère du curseur du profil pour une carte qui n'est pas HikeMapView (celle de
+ * la création de parcours), sans recopier ni le repère ni la bulle : mêmes [cursorMarker] (repère
+ * `ic_marker_cursor`), [CursorInfoWindow] (distance, altitude, croix) et texte de la bulle
+ * ([cursorBubbleContent]) que le Journal et la Planification. Inerte comme en Planification : le
+ * repère ne prend aucun toucher et ne se déplace pas sur la carte, seule la croix de la bulle agit.
+ * Une instance par MapView : elle porte la fenêtre de la bulle, qui est une vraie vue de la carte.
+ */
+internal class InertCursorLayer(private val mapView: MapView) {
+    private val infoWindow = CursorInfoWindow(mapView)
+    private val dragState = CursorDragState()
+    private val distanceCache = TrackDistanceCache()
+    private var generation = 0
+
+    /**
+     * À appeler à chaque rendu des overlays : ferme la bulle, puis rend le repère de [cursorIndex] dans
+     * [points] (la liste dont le profil est tiré), ou null s'il n'y en a pas. Le repère est à ajouter
+     * AVANT l'overlay d'événements, qui doit rester le dernier. [onCleared] : la croix de la bulle.
+     */
+    fun render(points: List<TrackPoint>, cursorIndex: Int?, onCleared: () -> Unit): Marker? {
+        generation++
+        infoWindow.close()
+        if (cursorIndex == null || cursorIndex !in points.indices) return null
+        val density = mapView.context.resources.displayMetrics.density
+        val geoPoints = points.map { GeoPoint(it.latitude, it.longitude) }
+        infoWindow.onCloseClick = onCleared
+        val marker = cursorMarker(
+            mapView, points, geoPoints, cursorIndex, density, {}, infoWindow, dragState, distanceCache,
+            emptyList(), emptySet(), draggable = false, inert = true,
+        )
+        val content = cursorBubbleContent(mapView.context, points, cursorIndex, distanceCache, emptyList(), emptySet())
+        val position = geoPoints[cursorIndex]
+        val token = generation
+        // Même raison que dans renderTrack : rouvrir au cadre suivant pour que notre bulle gagne. Un
+        // rendu ultérieur (curseur retiré ou déplacé) invalide ce rappel.
+        mapView.postDelayed({
+            if (token != generation) return@postDelayed
+            InfoWindow.closeAllInfoWindowsOn(mapView)
+            infoWindow.open(content, position, 0, cursorBubbleOffsetY(density))
+        }, 100L)
+        return marker
+    }
+
+    /** Ferme la bulle à la disparition de la carte. */
+    fun dispose() {
+        generation++
+        infoWindow.close()
+    }
 }
 
 /**
@@ -2129,8 +2263,11 @@ private class CursorInfoWindow(mapView: MapView) : InfoWindow(R.layout.map_curso
 // The visible pin stays the same 40 dp gabarit as a bivouac, while a modest invisible 56 dp
 // touch target makes long-press-and-drag dependable. Only touches beginning in this circle are
 // consumed; pan and pinch gestures elsewhere remain MapView's responsibility.
-private class CursorDragMarker(private val owner: MapView) : Marker(owner) {
+// RIC-23 (lot P1) : [inert] (Planification) : aucun toucher ne le concerne, il ne fait que s'afficher ;
+// les gestes qui tombent dessus vont au tracé et aux bivouacs, comme s'il n'était pas là.
+private class CursorDragMarker(private val owner: MapView, private val inert: Boolean = false) : Marker(owner) {
     override fun hitTest(event: MotionEvent, mapView: MapView): Boolean {
+        if (inert) return false
         if (super.hitTest(event, mapView)) return true
         val center = owner.projection.toPixels(position, Point())
         val radius = CURSOR_HIT_RADIUS_DP * owner.resources.displayMetrics.density
@@ -2362,8 +2499,26 @@ private fun nearestIndexForDistance(cumulative: DoubleArray, targetDistance: Dou
     return lo
 }
 
-private fun marker(mapView: MapView, point: TrackPoint, iconRes: Int): Marker =
-    Marker(mapView).apply {
+/** RIC-23 (lots R2 et R3) : un repère « ! » inerte à chacun des [starts], même icône, ancrage et description qu'en création. */
+internal fun addDifficultMarkers(mapView: MapView, starts: List<TrackPoint>) {
+    if (starts.isEmpty()) return
+    val description = mapView.context.getString(R.string.route_difficult_marker_description)
+    for (start in starts) {
+        mapView.overlays.add(
+            marker(mapView, start, R.drawable.ic_marker_difficult, touchTransparent = true).apply {
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                title = description
+            },
+        )
+    }
+}
+
+/**
+ * RIC-23 : [touchTransparent] pour l'écran de création de parcours : le marqueur ne répond jamais à
+ * un toucher (voir [TouchTransparentMarker]). Faux partout ailleurs : comportement inchangé.
+ */
+internal fun marker(mapView: MapView, point: TrackPoint, iconRes: Int, touchTransparent: Boolean = false): Marker =
+    (if (touchTransparent) TouchTransparentMarker(mapView) else Marker(mapView)).apply {
         position = GeoPoint(point.latitude, point.longitude)
         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
         icon = ContextCompat.getDrawable(mapView.context, iconRes)
@@ -2373,7 +2528,21 @@ private fun marker(mapView: MapView, point: TrackPoint, iconRes: Int): Marker =
         setOnMarkerClickListener { _, _ -> false }
     }
 
-private fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int) {
+/**
+ * RIC-23 : un Marker ordinaire reçoit les touchers de son rectangle d'icône, et, constaté dans le
+ * bytecode d'osmdroid 6.1.20, il en consomme deux même sans écouteur ni glissement : `onLongPress`
+ * rend `hitTest` quel que soit [Marker.isDraggable], et `onSingleTapConfirmed` rend la valeur de
+ * l'écouteur de clic (un écouteur rendant false laisse passer l'appui court, pas l'appui long).
+ * `hitTest` toujours faux rend false aux deux, et à `onTouchEvent` (non glissable) : le toucher
+ * descend vers les overlays du dessous. L'overlay d'événements de l'écran de création, ajouté en
+ * dernier, reçoit de toute façon les touchers en premier (osmdroid dispatche du dernier overlay au
+ * premier, voir le commentaire RIC-185).
+ */
+private class TouchTransparentMarker(mapView: MapView) : Marker(mapView) {
+    override fun hitTest(event: MotionEvent, mapView: MapView): Boolean = false
+}
+
+internal fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx: Int, topInsetPx: Int = 0) {
     val boundingBox = if (points.size == 1) {
         val p = points.first()
         BoundingBox(
@@ -2392,31 +2561,29 @@ private fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx
 
         // zoomToBoundingBox only fits within the full view, with no way to bias the fit towards
         // a sub-rectangle: osmdroid has no asymmetric-border variant. So instead: let it fit and
-        // center normally, then correct in two steps below.
-        val hiddenHeightPx = mapView.height - visibleHeightPx.coerceAtMost(mapView.height)
-
-        // Step 1: the fit above sized the track to the FULL view height, which is taller than
-        // what's actually visible once the sheet's cover is excluded: left uncorrected, the top
-        // of the track ends up pushed past the top edge of the screen once shifted into view
-        // below (only noticeable when the sheet covers a large share of the height, e.g.
-        // landscape, not portrait where the covered share is small). Zoom out by exactly the
-        // ratio needed so the track's rendered height matches the available height instead.
-        val availableHeightPx = visibleHeightPx.coerceAtMost(mapView.height) - 2 * borderPx
-        if (availableHeightPx > 0) {
-            val boxTopPx = mapView.projection.toPixels(GeoPoint(boundingBox.latNorth, boundingBox.centerLongitude), null).y
-            val boxBottomPx = mapView.projection.toPixels(GeoPoint(boundingBox.latSouth, boundingBox.centerLongitude), null).y
-            val boxHeightPx = boxBottomPx - boxTopPx
-            if (boxHeightPx > availableHeightPx) {
-                val zoomDelta = log2(availableHeightPx.toDouble() / boxHeightPx)
-                mapView.controller.setZoom(mapView.zoomLevelDouble + zoomDelta)
-            }
+        // center normally, then correct in two steps (computed by fitAdjustment, in pixels) so the
+        // track sits in the usable zone: from topInsetPx (status bar) to visibleHeightPx (sheet).
+        //
+        // Step 1: the fit above sized the track to the FULL view height, taller than the usable
+        // zone: left uncorrected, the top of the track ends up past the zone's top edge once
+        // shifted. Zoom out by exactly the ratio needed so the rendered height matches the zone.
+        val boxTopPx = mapView.projection.toPixels(GeoPoint(boundingBox.latNorth, boundingBox.centerLongitude), null).y
+        val boxBottomPx = mapView.projection.toPixels(GeoPoint(boundingBox.latSouth, boundingBox.centerLongitude), null).y
+        val adjustment = fitAdjustment(
+            viewHeightPx = mapView.height,
+            topInsetPx = topInsetPx,
+            visibleHeightPx = visibleHeightPx,
+            borderPx = borderPx,
+            trackHeightPx = (boxBottomPx - boxTopPx).toDouble(),
+        )
+        if (adjustment.zoomDelta != 0.0) {
+            mapView.controller.setZoom(mapView.zoomLevelDouble + adjustment.zoomDelta)
         }
 
-        // Step 2: re-center on whichever point is currently at the middle of the portion the
-        // sheet doesn't cover, shifting the (now correctly sized) fitted track up into view.
-        if (hiddenHeightPx > 0) {
-            val shiftPx = hiddenHeightPx / 2
-            val recenterOn = mapView.projection.fromPixels(mapView.width / 2, mapView.height / 2 + shiftPx)
+        // Step 2: re-center on the point currently at the computed ordinate, shifting the (now
+        // correctly sized) track to the middle of the usable zone.
+        if (adjustment.recenterYPx != mapView.height / 2) {
+            val recenterOn = mapView.projection.fromPixels(mapView.width / 2, adjustment.recenterYPx)
             mapView.controller.setCenter(GeoPoint(recenterOn.latitude, recenterOn.longitude))
         }
     }
@@ -2426,4 +2593,9 @@ private fun fitToTrack(mapView: MapView, points: List<GeoPoint>, visibleHeightPx
     } else {
         mapView.addOnFirstLayoutListener { _, _, _, _, _ -> applyFit() }
     }
+}
+
+private fun MapView.currentViewport(): SavedMapPosition {
+    val center = mapCenter
+    return SavedMapPosition(center.latitude, center.longitude, zoomLevelDouble)
 }

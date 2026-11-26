@@ -10,7 +10,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.bivouac.app.data.gpx.SpeedCalibration
+import com.bivouac.app.data.model.RouteVariant
 import com.bivouac.app.data.photo.PhotoStorageMode
+import com.bivouac.app.route.MarkedLevel
+import com.bivouac.app.route.ProposalLevel
+import com.bivouac.app.route.RouteVariantDefaults
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -49,6 +53,10 @@ class SettingsPreferences(private val context: Context) {
         val PHOTOS_ENABLED = booleanPreferencesKey("journal_photos_enabled")
         val PHOTO_STORAGE_MODE = stringPreferencesKey("journal_photo_storage_mode")
         val CALIBRATION_STATS_VERSION = intPreferencesKey("calibration_stats_version")
+        val ROUTE_MARKED_LEVEL = stringPreferencesKey("route_marked_level")
+        val ROUTE_PROPOSAL_LEVEL = stringPreferencesKey("route_proposal_level")
+        val ROUTE_DEFAULT_VARIANT = stringPreferencesKey("route_default_variant")
+        val ROUTE_HELP_HIDDEN = booleanPreferencesKey("route_help_hidden")
     }
 
     // RIC-115 : contrairement à AUTO_PAUSE/SELECTION_PAUSE (repli sur SpeedCalibration.DEFAULT.
@@ -152,6 +160,54 @@ class SettingsPreferences(private val context: Context) {
      */
     val calibrationStatsVersion: Flow<Int> =
         context.settingsDataStore.data.map { it[Keys.CALIBRATION_STATS_VERSION] ?: 0 }
+
+    /**
+     * RIC-258 (lot R2) : « Préférence pour le balisé », le niveau passé à BRouter pour l'itinéraire
+     * « Préférer le balisé ». Jamais écrit tant que l'utilisateur n'a rien choisi : le défaut est
+     * [RouteVariantDefaults.MARKED_LEVEL]. Une valeur illisible (sauvegarde d'une version future)
+     * compte comme le défaut, même prudence que [speedCalibrationMode].
+     */
+    val routeMarkedLevel: Flow<MarkedLevel> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_MARKED_LEVEL]?.let { name -> runCatching { MarkedLevel.valueOf(name) }.getOrNull() }
+            ?: RouteVariantDefaults.MARKED_LEVEL
+    }
+
+    /** Lot R2 : « Itinéraires proposés », le seuil de la règle de proposition ; défaut [RouteVariantDefaults.PROPOSAL_LEVEL]. */
+    val routeProposalLevel: Flow<ProposalLevel> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_PROPOSAL_LEVEL]?.let { name -> runCatching { ProposalLevel.valueOf(name) }.getOrNull() }
+            ?: RouteVariantDefaults.PROPOSAL_LEVEL
+    }
+
+    /**
+     * Lot R2b : « Itinéraire par défaut », le mode en cours de tout brouillon qui commence. Lecture non
+     * bloquante (Flow) ; une valeur illisible (sauvegarde d'une version future) compte comme le défaut,
+     * [RouteVariantDefaults.DEFAULT_VARIANT].
+     */
+    val routeDefaultVariant: Flow<RouteVariant> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_DEFAULT_VARIANT]?.let { name -> runCatching { RouteVariant.valueOf(name) }.getOrNull() }
+            ?: RouteVariantDefaults.DEFAULT_VARIANT
+    }
+
+    /** Lot R2b : « Ne plus afficher » de l'aide des itinéraires a été touché ; faux tant que rien n'est écrit. */
+    val routeHelpHidden: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+        prefs[Keys.ROUTE_HELP_HIDDEN] ?: RouteVariantDefaults.HELP_HIDDEN
+    }
+
+    suspend fun setRouteDefaultVariant(variant: RouteVariant) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_DEFAULT_VARIANT] = variant.name }
+    }
+
+    suspend fun setRouteHelpHidden(hidden: Boolean) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_HELP_HIDDEN] = hidden }
+    }
+
+    suspend fun setRouteMarkedLevel(level: MarkedLevel) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_MARKED_LEVEL] = level.name }
+    }
+
+    suspend fun setRouteProposalLevel(level: ProposalLevel) {
+        context.settingsDataStore.edit { it[Keys.ROUTE_PROPOSAL_LEVEL] = level.name }
+    }
 
     suspend fun setCalibrationStatsVersion(version: Int) {
         context.settingsDataStore.edit { it[Keys.CALIBRATION_STATS_VERSION] = version }

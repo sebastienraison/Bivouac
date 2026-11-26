@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +38,11 @@ fun FullScreenEmptyState(
     buttonText: String,
     onButtonClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // RIC-23 : second bouton facultatif, sous le premier (Planification : « Créer un parcours »).
+    // Absent, le composant est exactement ce qu'il était pour ses autres usages.
+    secondaryButtonText: String? = null,
+    secondaryButtonIcon: ImageVector? = null,
+    onSecondaryButtonClick: () -> Unit = {},
 ) {
     Column(
         modifier = modifier.padding(32.dp),
@@ -81,6 +87,16 @@ fun FullScreenEmptyState(
             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
             Spacer(Modifier.width(8.dp))
             Text(buttonText)
+        }
+        if (secondaryButtonText != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onSecondaryButtonClick) {
+                if (secondaryButtonIcon != null) {
+                    Icon(secondaryButtonIcon, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(secondaryButtonText)
+            }
         }
     }
 }

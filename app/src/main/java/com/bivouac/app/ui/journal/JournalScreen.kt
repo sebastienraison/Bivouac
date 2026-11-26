@@ -172,11 +172,13 @@ import com.bivouac.app.ui.components.toDisplayFigures
 import com.bivouac.app.ui.components.appLocale
 import com.bivouac.app.ui.components.toDurationDisplay
 import com.bivouac.app.ui.components.formatGroupedInt
+import com.bivouac.app.ui.components.WriteFailureDialog
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.components.rememberThreeStopDrawerState
 import com.bivouac.app.ui.map.ColoredTrack
 import com.bivouac.app.ui.map.HikeMapView
+import com.bivouac.app.ui.map.statusBarCoverPx
 import com.bivouac.app.ui.map.MapControls
 import com.bivouac.app.ui.nav.AppScreenHeader
 import com.bivouac.app.ui.nav.AppSection
@@ -270,6 +272,7 @@ fun JournalScreen(
     val photoCaptionTarget by viewModel.photoCaptionTarget.collectAsStateWithLifecycle()
     val photoPlacementTarget by viewModel.photoPlacementTarget.collectAsStateWithLifecycle()
     val photoError by viewModel.photoError.collectAsStateWithLifecycle()
+    val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
     val photoAddReport by viewModel.photoAddReport.collectAsStateWithLifecycle()
     val photosDirty by viewModel.photosDirty.collectAsStateWithLifecycle()
     val photoOperationProgress by viewModel.photoOperationProgress.collectAsStateWithLifecycle()
@@ -315,6 +318,8 @@ fun JournalScreen(
     }
     var sheetTopPx by remember(sheetIdentity) { mutableIntStateOf(Int.MAX_VALUE) }
     val visibleMapHeightPx = (sheetTopPx - mapBoxTopPx).let { if (it > 0) it else Int.MAX_VALUE }
+    // RIC-23, lot N : la barre d'état couvre le haut de la carte (bord à bord).
+    val mapTopInsetPx = statusBarCoverPx(WindowInsets.statusBars.getTop(LocalDensity.current), mapBoxTopPx)
     // RIC-41 : sélection multiple autorisée. Ce qu'un lot de plusieurs fichiers signifie (un trek
     // en plusieurs jours ou plusieurs sorties) n'est pas deviné ici, c'est le dialogue de choix
     // plus bas qui tranche : voir JournalViewModel.importTracks.
@@ -531,6 +536,7 @@ fun JournalScreen(
                     selectedLayer = selectedLayer,
                     recenterSignal = recenterSignal,
                     visibleMapHeightPx = visibleMapHeightPx,
+                    mapTopInsetPx = mapTopInsetPx,
                     currentSection = currentSection,
                     onSectionSelected = onSectionSelected,
                     onLayerSelected = viewModel::setSelectedLayer,
@@ -666,6 +672,7 @@ fun JournalScreen(
                     selectedLayer = selectedLayer,
                     recenterSignal = recenterSignal,
                     visibleMapHeightPx = visibleMapHeightPx,
+                    mapTopInsetPx = mapTopInsetPx,
                     currentSection = currentSection,
                     onSectionSelected = onSectionSelected,
                     onLayerSelected = viewModel::setSelectedLayer,
@@ -958,6 +965,9 @@ fun JournalScreen(
             },
         )
     }
+
+    // RIC-23 (lot D2) : message commun d'un échec d'écriture demandée (renommer, étiquettes et note).
+    writeFailure?.let { failure -> WriteFailureDialog(failure, onDismiss = viewModel::dismissWriteFailure) }
 
     photoAddReport?.let { report ->
         AlertDialog(
@@ -1276,6 +1286,7 @@ private fun JournalMap(
     selectedLayer: com.bivouac.app.ui.map.MapLayer,
     recenterSignal: Int,
     visibleMapHeightPx: Int,
+    mapTopInsetPx: Int,
     currentSection: AppSection,
     onSectionSelected: (AppSection) -> Unit,
     onLayerSelected: (com.bivouac.app.ui.map.MapLayer) -> Unit,
@@ -1315,6 +1326,7 @@ private fun JournalMap(
             selectedLayer = selectedLayer,
             recenterSignal = recenterSignal,
             visibleHeightPx = visibleMapHeightPx,
+            topInsetPx = mapTopInsetPx,
             onTrackTapped = onCursorChanged,
             onBivouacMoved = { _, _ -> },
             onBivouacDragPreview = { _, _ -> },
@@ -2749,6 +2761,8 @@ internal fun ThreeStopJournalDetail(
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                             cursorIndex = cursorIndex,
                             onCursorDragged = onCursorDragged,
+                            // RIC-23 (lot Q) : un toucher sur la courbe pose le curseur, comme en Planification.
+                            cursorOnTap = true,
                             elevationAvailable = trackElevationAvailable,
                         )
                     }
@@ -2826,6 +2840,7 @@ internal fun ThreeStopJournalDetail(
                                 seriesBreaks = seriesBreaks,
                                 cursorIndex = cursorIndex,
                                 onCursorDragged = onCursorDragged,
+                                cursorOnTap = true,
                                 axis = analysisAxis,
                                 colorRanges = analysisProfileData?.first.orEmpty(),
                                 pauses = analysisProfileData?.second.orEmpty(),

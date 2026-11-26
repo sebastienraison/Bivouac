@@ -94,12 +94,15 @@ fun ChoiceOptionCard(
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall, color = effectiveContent)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = effectiveSubtitle,
-                modifier = Modifier.padding(top = 3.dp),
-            )
+            // RIC-23 : un sous-titre vide est omis (aucun appelant existant n'en passe un).
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = effectiveSubtitle,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
         }
     }
 }

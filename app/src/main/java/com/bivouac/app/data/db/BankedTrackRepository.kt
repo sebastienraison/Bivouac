@@ -12,8 +12,11 @@ import com.bivouac.app.data.model.BivouacPoint
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.gpximport.planificationTotalStats
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 class BankedTrackRepository(context: Context) {
 
@@ -38,8 +41,9 @@ class BankedTrackRepository(context: Context) {
         // (id fourni) ou un rename() retombent sur ce même fichier, jamais un nouveau à côté.
         PlanificationGpxStore.dir(appContext).mkdirs()
         val relativePath = PlanificationGpxStore.bankedRelativePath(entityId)
-        PlanificationGpxStore.resolve(appContext, relativePath)
-            .writeText(GpxWriter.write(track.points, name), Charsets.UTF_8)
+        // RIC-23 (lot D2) : écriture sûre (temporaire puis renommage), et la ligne Room n'est écrite
+        // qu'ensuite : un échec laisse l'ancien fichier entier et l'ancienne ligne.
+        SafeFileWriter.writeText(PlanificationGpxStore.resolve(appContext, relativePath), GpxWriter.write(track, name))
         val entity = BankedTrackEntity(
             id = entityId,
             name = name,
@@ -67,15 +71,39 @@ class BankedTrackRepository(context: Context) {
         return track to bivouacPoints
     }
 
+    /** RIC-23 (lot D) : le nom actuel de l'entrée [id], null si elle n'existe plus. */
+    suspend fun name(id: String): String? = dao.get(id)?.name
+
     /** Renames an entry in place, keeping its track/bivouac content and id unchanged. */
     suspend fun rename(id: String, name: String) {
         val entity = dao.get(id) ?: return
         val file = PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
         val track = file.inputStream().use { GpxParser.parse(it) }
-        // Réécrit le fichier existant en place (même chemin) : le <name> embarqué doit rester
-        // synchronisé avec le nom affiché, comme avant RIC-97, mais ça ne touche plus la colonne.
-        file.writeText(GpxWriter.write(track.points, name), Charsets.UTF_8)
+        // Réécrit le fichier existant (même chemin) : le <name> embarqué doit rester synchronisé avec
+        // le nom affiché, comme avant RIC-97, mais ça ne touche plus la colonne.
+        // RIC-23 : la trace relue porte ses points d'appui, réécrits avec elle. Lot D2 : écriture
+        // sûre, la ligne n'est mise à jour qu'après le renommage.
+        SafeFileWriter.writeText(file, GpxWriter.write(track, name))
         dao.save(entity.copy(name = name, savedAt = System.currentTimeMillis()))
+    }
+
+    /**
+     * RIC-23 (pour le lot D) : l'entrée [id] porte-t-elle des points d'appui valides, c'est-à-dire
+     * est-ce un parcours créé dans Bivouac qu'on peut rééditer ? Lit et vérifie le fichier comme
+     * [open] (mêmes contrôles, voir GpxParser), hors du fil principal, sans rien charger dans
+     * l'interface. Faux pour une entrée absente ou un fichier illisible.
+     */
+    suspend fun hasRouteAnchors(id: String): Boolean = withContext(Dispatchers.IO) {
+        val entity = dao.get(id) ?: return@withContext false
+        try {
+            PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
+                .inputStream().use { GpxParser.parse(it) }.anchors != null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Trace banquée $id illisible, pas de points d'appui", e)
+            false
+        }
     }
 
     suspend fun delete(id: String) {
@@ -84,7 +112,10 @@ class BankedTrackRepository(context: Context) {
         // suppression du fichier échoue.
         val entity = dao.get(id) ?: return
         dao.delete(id)
-        PlanificationGpxStore.resolve(appContext, entity.gpxFilePath).delete()
+        val file = PlanificationGpxStore.resolve(appContext, entity.gpxFilePath)
+        file.delete()
+        // RIC-23 (lot D2) : un temporaire orphelin de cette entrée ne survit pas à elle.
+        SafeFileWriter.tempFor(file).delete()
     }
 
     /**
@@ -129,7 +160,7 @@ class BankedTrackRepository(context: Context) {
         val bivouacs = entity.bivouacTrackPointIndices.split(",")
             .mapNotNull { it.trim().toIntOrNull() }
             .map { BivouacPoint(id = UUID.randomUUID().toString(), trackPointIndex = it) }
-        val stats = planificationTotalStats(points, bivouacs, SpeedCalibration.DEFAULT)
+        val stats = planificationTotalStats(points, SpeedCalibration.DEFAULT)
         dao.updateTrackStats(
             id = entity.id,
             distanceMeters = stats.distanceMeters,

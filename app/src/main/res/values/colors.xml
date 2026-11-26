@@ -13,4 +13,25 @@
          (curseur) — une position approximative (horodatage) réutilise cette même couleur avec une
          opacité réduite à l'exécution plutôt qu'un second drawable, voir HikeMapView.photoMarker. -->
     <color name="marker_photo">#6A4C93</color>
+    <!-- RIC-23 : surlignage du tronçon dont le menu est ouvert (maquette creation-parcours : #A85A1E à 45 %). -->
+    <color name="route_leg_highlight">#73A85A1E</color>
+    <!-- RIC-23 (lot G2, recette du 09/11) : trace d'origine sous un parcours revectorisé. Orange pâle à 60 %,
+         distinct du gris des tronçons en échec, du fond de carte et de l'orange saturé des bivouacs. -->
+    <color name="route_origin_track">#99FFB74D</color>
+    <!-- RIC-258 (lot R2b) : une couleur par itinéraire (maquette du 13/11, palette B). Plein pour le tracé retenu
+         et la pastille des étiquettes ; le tracé non retenu en prend 38 % d'opacité (VariantColors.kt), avec un
+         liseré blanc léger. La carte ne suit pas le thème de l'app : ces couleurs non plus. -->
+    <color name="route_variant_classic">#1976D2</color>
+    <color name="route_variant_marked">#43A047</color>
+    <color name="route_variant_avoid_roads">#9E9D24</color>
+    <color name="route_variant_shortest">#00ACC1</color>
+    <color name="route_variant_line_outline">#59FFFFFF</color>
+    <!-- Étiquette : fond blanc presque opaque et texte sombre, sur fond clair comme sur satellite, en
+         thème clair comme sombre. -->
+    <color name="route_variant_label_fill">#F2FFFFFF</color>
+    <color name="route_variant_label_text">#1B1B1B</color>
+    <color name="route_variant_label_text_secondary">#4A4A4A</color>
+    <color name="route_variant_label_border">#59000000</color>
+    <!-- Alerte « passage difficile » : bord de l'étiquette, repère « ! » sur la carte ; l'orange du D+ (GainIconColor). -->
+    <color name="route_alert">#D98E48</color>
 </resources>

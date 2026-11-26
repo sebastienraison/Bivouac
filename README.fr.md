@@ -24,8 +24,10 @@ Présentation, captures, installation et questions fréquentes : **[bivouac.rseb
 
 ## Fonctions
 
-- **Planification** : import GPX (sélecteur de fichiers ou partage depuis une autre app), banque
-  de traces, bivouacs aimantés au tracé avec altitude et lien météo, étapes recalculées
+- **Planification** : import GPX (sélecteur de fichiers ou partage depuis une autre app) ou
+  création d'un parcours sur la carte en suivant les sentiers (itinéraires calculés par
+  [BRouter](https://github.com/abrensch/brouter), application libre à installer à part), banque
+  de parcours, bivouacs aimantés au tracé avec altitude et lien météo, étapes recalculées
   (distance, dénivelé, durée estimée), export GPX d'une étape
 - **Journal** : sorties d'un ou plusieurs jours (plusieurs fichiers importés ensemble, ou un seul
   fichier dont les bivouacs sont détectés), note,
@@ -51,8 +53,10 @@ Les autres canaux (F-Droid, Google Play) sont indiqués sur le [site](https://bi
 
 ## Confidentialité
 
-Pas de compte, pas de statistiques d'usage, pas de traceur. Seule connexion réseau : le
-téléchargement des fonds de carte. Détails : [politique de confidentialité](https://bivouac.rseb.net/fr/privacy).
+Pas de compte, pas de statistiques d'usage, pas de traceur. Connexions réseau : le
+téléchargement des fonds de carte et, à la demande, l'altitude estimée d'une trace (Copernicus).
+Le fond satellite (Esri), le lien météo (Meteoblue) et l'altitude estimée, services non libres,
+se désactivent d'un seul interrupteur dans les Réglages. Détails : [politique de confidentialité](https://bivouac.rseb.net/fr/privacy).
 
 ## Stack technique
 
@@ -61,6 +65,7 @@ téléchargement des fonds de carte. Détails : [politique de confidentialité](
 - [osmdroid](https://github.com/osmdroid/osmdroid) pour la cartographie OSM
 - [JPX](https://github.com/jenetics/jpx) pour la lecture des traces GPX
 - [LatLongToTimezone](https://github.com/drtimcooper/LatLongToTimezone) pour le fuseau horaire d'une trace (MIT)
+- [BRouter](https://github.com/abrensch/brouter) pour le calcul des itinéraires, par son service installé à part (MIT)
 
 ## Compiler depuis les sources
 

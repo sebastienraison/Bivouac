@@ -10,6 +10,7 @@ import com.bivouac.app.data.db.BivouacDatabase
 import com.bivouac.app.data.db.LoggedTrackGpxStore
 import com.bivouac.app.data.db.LoggedTrackPhotoStore
 import com.bivouac.app.data.db.PlanificationGpxStore
+import com.bivouac.app.data.db.SafeFileWriter
 import com.bivouac.app.data.prefs.MAP_LAYER_DATASTORE_NAME
 import com.bivouac.app.data.prefs.MapLayerPreferences
 import com.bivouac.app.data.prefs.SETTINGS_DATASTORE_NAME
@@ -186,7 +187,10 @@ object BackupManager {
             if (file.isFile) entries += (GPX_ENTRY_PREFIX + file.name) to file
         }
         for (file in PlanificationGpxStore.dir(context).listFiles().orEmpty()) {
-            if (file.isFile) entries += (GPX_PLANIF_ENTRY_PREFIX + file.name) to file
+            // RIC-23 (lot D2) : un temporaire d'écriture sûre n'est pas une donnée, et l'auto-save de
+            // Planification le renomme à chaque geste : l'archiver exposerait la sauvegarde à un
+            // fichier disparu entre le relevé et la copie.
+            if (file.isFile && !SafeFileWriter.isTemporary(file)) entries += (GPX_PLANIF_ENTRY_PREFIX + file.name) to file
         }
         for (file in LoggedTrackPhotoStore.dir(context).listFiles().orEmpty()) {
             if (file.isFile) entries += (PHOTOS_ENTRY_PREFIX + file.name) to file

@@ -1,6 +1,6 @@
 Bivouac splits a GPX track into stages around bivouac spots, then keeps every outing in a journal, with its photos and its figures. It is for before and after the outing: planning multi-day hikes, then reliving and analysing the ones already done.
 
-Plan: import a GPX track of one or several days, place the bivouacs on the route. Distance, elevation and estimated duration are recalculated for each stage. Altitude and a weather link for each bivouac, export of a stage as GPX, a bank of prepared tracks.
+Plan: import a GPX track of one or several days, or create a route on the map along the trails, then place the bivouacs on the route. Distance, elevation and estimated duration are recalculated for each stage. Altitude and a weather link for each bivouac, export of a stage as GPX, a bank of prepared routes.
 
 Remember: keep every completed hike with a note, tags, and photos placed on the track where they were taken. The selection screen offers the photos taken during the hike first, with access to the whole gallery. Each photo can be cropped, captioned or moved along the track, and opens full screen.
 
@@ -14,9 +14,11 @@ No account, no tracking, no collection:
 * No location tracking: the app never accesses the device's location.
 * Free software under the GPL-3.0 licence: the source code is public.
 
-The app's only network connection: downloading map tiles. The satellite layer (Esri) and the weather link (Meteoblue), which are non-free services, are turned off by a single switch in Settings.
+Network connections: downloading map tiles and, on request, the estimated elevation of a track (Copernicus). The satellite layer (Esri), the weather link (Meteoblue) and estimated elevation, which are non-free services, are turned off by a single switch in Settings.
 
 Photos: to place a photo on the track, Bivouac reads the GPS position stored in the photo. This needs read access to images and the "media location" permission, both requested only on first use of photos. The feature can be turned off in Settings, and photos never leave the device.
+
+Route creation: routes are calculated by BRouter, a free and open source app installed separately. Bivouac offers to install it on first use. Without BRouter, the rest of the app works.
 
 What Bivouac does not do: no guidance, no track recording, no social network. Tracks come from the watch, the GPS or the app used during the outing, in GPX format.
 

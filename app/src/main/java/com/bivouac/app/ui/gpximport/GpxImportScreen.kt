@@ -1,8 +1,10 @@
 package com.bivouac.app.ui.gpximport
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -24,14 +26,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditRoad
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.AlertDialog
@@ -41,12 +45,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,10 +58,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,9 +75,9 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -82,19 +87,30 @@ import com.bivouac.app.data.gpx.GpxExporter
 import com.bivouac.app.data.gpx.SpeedCalibration
 import com.bivouac.app.data.gpx.TrackStatsCalculator
 import com.bivouac.app.data.model.AppLocale
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.weather.MeteoblueLink
 import com.bivouac.app.gpximport.CloseConfirmationReason
 import com.bivouac.app.gpximport.GpxImportUiState
 import com.bivouac.app.gpximport.GpxImportViewModel
 import com.bivouac.app.gpximport.NameDialogPurpose
+import com.bivouac.app.route.BRouterEngine
+import com.bivouac.app.route.CreatedRouteRequest
+import com.bivouac.app.route.EditedRouteRequest
+import com.bivouac.app.route.revec.RevecResult
+import com.bivouac.app.ui.route.BRouterDialog
+import com.bivouac.app.ui.route.brouterDialogKind
 import com.bivouac.app.journal.DuplicatePlanRequest
 import com.bivouac.app.ui.components.FullScreenEmptyState
+import com.bivouac.app.ui.components.TrackNameDialog
 import com.bivouac.app.ui.components.StatsRows
+import com.bivouac.app.ui.components.WriteFailureDialog
+import com.bivouac.app.ui.components.runWriting
 import com.bivouac.app.ui.components.halfWindowHeight
 import com.bivouac.app.ui.components.peekHeightAboveNavigationBar
 import com.bivouac.app.ui.map.HikeMapView
+import com.bivouac.app.ui.map.statusBarCoverPx
 import com.bivouac.app.ui.map.MapControls
+import com.bivouac.app.ui.map.MapViewportReporter
+import com.bivouac.app.ui.route.BankMapView
 import com.bivouac.app.ui.nav.AppSection
 import com.bivouac.app.ui.nav.SectionMenuButton
 import java.time.Instant
@@ -104,6 +120,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * RIC-164 : les quatre visages de l'écran Planification, dont deux seulement portent une carte.
@@ -167,6 +184,20 @@ internal fun planificationScreenMode(
     else -> PlanificationScreenMode.BANK
 }
 
+/** RIC-23 (lot D) : les entrées du menu ⋮ d'une ligne de la banque, dans l'ordre d'affichage. */
+internal enum class BankRowMenuAction { RENAME, EDIT_ROUTE, DELETE }
+
+/**
+ * « Modifier le parcours » entre Renommer et Supprimer, seulement pour un parcours créé dans
+ * Bivouac ([hasRouteAnchors], lu dans le fichier). Une trace ordinaire garde son menu d'avant.
+ */
+internal fun bankRowMenuActions(hasRouteAnchors: Boolean): List<BankRowMenuAction> =
+    if (hasRouteAnchors) {
+        listOf(BankRowMenuAction.RENAME, BankRowMenuAction.EDIT_ROUTE, BankRowMenuAction.DELETE)
+    } else {
+        listOf(BankRowMenuAction.RENAME, BankRowMenuAction.DELETE)
+    }
+
 // RIC-193 : le dialogue de nom du Planning sert à la fois au premier nommage (FIRST_SAVE à
 // l'import, SAVE_THEN_CLOSE à la fermeture) et à la duplication (DUPLICATE), où rien n'existe
 // encore à renommer -- titre générique messages_name_dialog_title ("Nommer la trace") -- et au
@@ -196,6 +227,25 @@ fun GpxImportScreen(
     // ici (voir la boîte aux lettres dans MainActivity).
     pendingDuplicate: DuplicatePlanRequest? = null,
     onPendingDuplicateConsumed: () -> Unit = {},
+    // RIC-23 : « Créer un parcours » (écran vide seulement) ouvre l'écran de création ; au retour,
+    // le parcours terminé arrive ici dans pendingCreatedRoute, consommé une seule fois comme
+    // pendingDuplicate.
+    // Lot O : reçoit la vue de la carte de la banque (position, et si l'utilisateur l'a déplacée ou
+    // zoomée) quand la carte est visible ; null depuis l'écran vide, qui n'a pas de carte.
+    onCreateRouteClick: (BankMapView?) -> Unit = {},
+    // RIC-23 (lot D) : « Modifier le parcours » du menu ⋮ d'une ligne de la banque, avec l'id de l'entrée.
+    onEditRouteClick: (bankedId: String) -> Unit = {},
+    // RIC-23 (lot D3) : « Modifier le parcours » du menu ⋮ de la trace ouverte ; appelé une fois la
+    // session entièrement écrite sur le disque (GpxImportViewModel.requestEditOpenRoute).
+    onEditOpenRouteClick: (bankedId: String) -> Unit = {},
+    pendingCreatedRoute: CreatedRouteRequest? = null,
+    onPendingCreatedRouteConsumed: () -> Unit = {},
+    // RIC-23 (lot D) : un parcours réédité, même patron : écrit puis ouvert par le ViewModel.
+    pendingEditedRoute: EditedRouteRequest? = null,
+    onPendingEditedRouteConsumed: () -> Unit = {},
+    // RIC-23 (lot G2) : le résultat de « Rendre la trace modifiable », session déjà écrite sur le
+    // disque : l'appelant le remet à l'écran de création (mode résultat) et l'y ouvre.
+    onMakeEditableReady: (RevecResult.Done) -> Unit = {},
     viewModel: GpxImportViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -214,6 +264,15 @@ fun GpxImportScreen(
     val pendingDuplicateName by viewModel.pendingDuplicateName.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val bankOpenError by viewModel.bankOpenError.collectAsStateWithLifecycle()
+    val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
+    val elevationEstimateOffer by viewModel.elevationEstimateOffer.collectAsStateWithLifecycle()
+    val elevationEstimating by viewModel.elevationEstimating.collectAsStateWithLifecycle()
+    val elevationEstimateFailed by viewModel.elevationEstimateFailed.collectAsStateWithLifecycle()
+    val revecIntro by viewModel.revecIntro.collectAsStateWithLifecycle()
+    val revecProgress by viewModel.revecProgress.collectAsStateWithLifecycle()
+    val revecRefusal by viewModel.revecRefusal.collectAsStateWithLifecycle()
+    val revecFailed by viewModel.revecFailed.collectAsStateWithLifecycle()
+    val revecReady by viewModel.revecReady.collectAsStateWithLifecycle()
 
     val selectedLayer by viewModel.selectedLayer.collectAsStateWithLifecycle()
     val nonFreeFeaturesDisabled by viewModel.nonFreeFeaturesDisabled.collectAsStateWithLifecycle()
@@ -226,6 +285,8 @@ fun GpxImportScreen(
     // manually afterwards (see fitToTrack). Float.MAX_VALUE sentinel = not measured yet / no sheet
     // overlap known, meaning "behave as before".
     var mapBoxTopPx by remember { mutableFloatStateOf(0f) }
+    // Lot O : la vue de la carte de la banque, lue au tap sur « Créer un parcours ».
+    val bankViewportReporter = remember { MapViewportReporter() }
     // RIC-96 : ce screen bascule entre deux tiroirs de nature différente selon l'état : le tiroir
     // "liste" (TrackSheetContent, Idle/Loading/Error, peek height fixe et petit) et le tiroir de
     // détail (ThreeStopPlanificationDetail, Loaded, nettement plus haut), sans jamais démonter
@@ -243,6 +304,8 @@ fun GpxImportScreen(
     // connue.
     var sheetTopPx by remember(uiState is GpxImportUiState.Loaded) { mutableFloatStateOf(Float.MAX_VALUE) }
     val visibleMapHeightPx = (sheetTopPx - mapBoxTopPx).let { if (it.isFinite() && it > 0) it.toInt() else Int.MAX_VALUE }
+    // RIC-23, lot N : la barre d'état couvre le haut de la carte (bord à bord).
+    val mapTopInsetPx = statusBarCoverPx(WindowInsets.statusBars.getTop(LocalDensity.current), mapBoxTopPx.toInt())
 
     // RIC-40 : se déclenche une fois par demande entrante (identité de la requête en clé, remise à
     // null par l'appelant juste après) : c'est openDuplicateFromLoggedTrack qui décide s'il peut
@@ -265,6 +328,36 @@ fun GpxImportScreen(
         onPendingDuplicateConsumed()
     }
 
+    // RIC-23 : même patron que pendingDuplicate. openCreatedRoute pose l'état Loading et ouvre la
+    // trace par le chemin d'un GPX ouvert puis enregistré (précondition : rien d'ouvert, garanti par
+    // l'unique entrée, l'écran vide).
+    LaunchedEffect(pendingCreatedRoute) {
+        val request = pendingCreatedRoute ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        // Lot G2 : un résultat de revectorisation arrive avec ses bivouacs replacés ; la trace
+        // d'origine, ouverte ici, est alors remplacée (nouvelle entrée de la banque).
+        viewModel.openCreatedRoute(request.track, request.name, request.bivouacTrackPointIndices)
+        onPendingCreatedRouteConsumed()
+    }
+
+    // RIC-23 (lot G2) : le résultat d'une revectorisation, une fois la session écrite : l'écran de
+    // création s'ouvre en mode résultat. Écran pas au premier plan : on attend d'y revenir.
+    LaunchedEffect(revecReady) {
+        val result = revecReady ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.consumeRevecReady()
+        onMakeEditableReady(result)
+    }
+
+    // RIC-23 (lot D) : même patron. L'entrée s'ouvre par le chemin d'un toucher sur sa ligne
+    // (openFromBank), après l'écriture éventuelle, faite sous le verrou d'opérations longues.
+    LaunchedEffect(pendingEditedRoute) {
+        val request = pendingEditedRoute ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.applyEditedRoute(request)
+        onPendingEditedRouteConsumed()
+    }
+
     // A rotation destroys and recreates the Activity, so onCreate re-evaluates the incoming
     // intent's URI and this effect fires again with the same (non-null) value: only guarding on
     // Idle stops that replay from re-importing (and wiping bivouac points) on every rotation. An
@@ -275,7 +368,7 @@ fun GpxImportScreen(
     // Journal à dupliquer est un choix explicite, il ne doit pas se faire écraser par la trace de
     // la session précédente que l'effet ci-dessus restaurerait en parallèle.
     LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
-        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && !hasPendingExternalChoice) {
+        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && pendingCreatedRoute == null && pendingEditedRoute == null && !hasPendingExternalChoice) {
             if (incomingGpxUri != null) {
                 viewModel.importGpx(context.contentResolver, incomingGpxUri)
             } else {
@@ -348,6 +441,10 @@ fun GpxImportScreen(
                 buttonText = stringResource(R.string.gpximport_open_track_button),
                 onButtonClick = onOpenClick,
                 modifier = Modifier.fillMaxSize(),
+                // RIC-23 : seule entrée vers la création d'un parcours : l'écran vide, nulle part ailleurs.
+                secondaryButtonText = stringResource(R.string.route_create_button),
+                secondaryButtonIcon = Icons.Default.AddLocationAlt,
+                onSecondaryButtonClick = { onCreateRouteClick(null) },
             )
             // La carte est le seul endroit où ce bouton flottait jusqu'ici (voir les deux autres
             // branches ci-dessous), sans elle, il lui fallait un nouveau point d'ancrage. Reste
@@ -375,6 +472,8 @@ fun GpxImportScreen(
                         onOpenBankedClick = viewModel::openFromBank,
                         onRenameBankedClick = viewModel::requestRenameFromList,
                         onDeleteBankedClick = viewModel::requestDeleteFromList,
+                        hasRouteAnchors = viewModel::hasRouteAnchors,
+                        onEditRouteBankedClick = onEditRouteClick,
                         onSheetTopMeasured = { sheetTopPx = it },
                     )
                 },
@@ -390,6 +489,8 @@ fun GpxImportScreen(
                         selectedLayer = selectedLayer,
                         recenterSignal = recenterSignal,
                         visibleHeightPx = visibleMapHeightPx,
+                        topInsetPx = mapTopInsetPx,
+                        viewportReporter = bankViewportReporter,
                         onTrackTapped = viewModel::addBivouacPoint,
                         onBivouacMoved = viewModel::moveBivouacPoint,
                         onBivouacDragPreview = viewModel::previewBivouacDrag,
@@ -415,10 +516,9 @@ fun GpxImportScreen(
             }
             // Ancre fixe, identique à celle du Journal : posé sur le tiroir plutôt que suspendu
             // au-dessus (composé après le BottomSheetScaffold, donc dessiné par-dessus lui, y
-            // compris par-dessus son contenu). Une seule trace bankée : le padding bas du tiroir
-            // absorbe le FAB sans toucher la ligne. À partir de deux, le FAB en recouvre
-            // naturellement le haut, jusqu'au premier défilement, même compromis que le Journal
-            // fait déjà avec sa propre liste, pas un cas particulier à coder ici.
+            // compris par-dessus son contenu). Le bouton est replié en bas à droite : le
+            // padding bas du tiroir (SHEET_BOTTOM_PADDING_WITH_FAB) lui réserve la place, pour que
+            // le menu de la dernière trace reste visible en fin de liste.
             if (uiState is GpxImportUiState.Idle && bankedTraces.isNotEmpty()) {
                 val expanded by remember {
                     derivedStateOf {
@@ -426,20 +526,16 @@ fun GpxImportScreen(
                             bottomSheetScaffoldState.bottomSheetState.targetValue == SheetValue.PartiallyExpanded
                     }
                 }
-                ExtendedFloatingActionButton(
-                    onClick = onOpenClick,
+                // RIC-23 (lot N3) : un seul bouton, qui ouvre le menu « Charger un parcours » / « Créer un
+                // parcours ». BankFloatingButtons remplit la boîte (fond de fermeture du menu) et ancre le
+                // bouton en bas à droite ; largeur animée au repli (lot D).
+                BankFloatingButtons(
                     expanded = expanded,
-                    icon = {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = if (expanded) null else stringResource(R.string.gpximport_open_track_button),
-                        )
+                    onCreateRouteClick = {
+                        val view = bankViewportReporter.current
+                        onCreateRouteClick(view?.let { BankMapView(it, bankViewportReporter.moved) })
                     },
-                    text = { Text(stringResource(R.string.gpximport_open_track_button)) },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
-                        .padding(16.dp),
+                    onOpenClick = onOpenClick,
                 )
             }
         }
@@ -449,30 +545,29 @@ fun GpxImportScreen(
                 .fillMaxSize()
                 .onGloballyPositioned { mapBoxTopPx = it.positionInRoot().y },
         ) {
-            val planificationBreaks = remember(loaded.track, bivouacPoints) {
-                DayJunctions.planificationSeriesBreaks(loaded.track.points, bivouacPoints.map { it.trackPointIndex })
-            }
+            // RIC-23 (lot P1) : curseur du profil, remis à zéro quand le parcours se ferme (la branche
+            // quitte la composition) ou qu'un autre s'ouvre (clé : la trace). Jamais enregistré.
+            val profileCursor = remember(loaded.track) { PlanificationCursor() }
             HikeMapView(
                 track = loaded.track,
                 bivouacPoints = bivouacPoints,
-                // RIC-126, RIC-223 : un trek multi-jours dupliqué depuis le Journal (RIC-40) place un
-                // bivouac à chaque jonction de jour d'origine ; l'enregistrement peut s'y être
-                // arrêté loin du camp, et le tracé continu mentirait (comme RIC-120 l'a corrigé
-                // côté Journal). On ne passe donc pas tous les bivouacs à la carte, mais seulement
-                // les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks) : un
-                // bivouac posé à la main, sur un itinéraire sans heures ou sur un trou qui n'est
-                // pas une nuit, n'en est pas une. DayJunctions.recordingGaps y applique ensuite
-                // son seuil de 50 m, pour le dessin seul : pas de pointillé sous 50 m.
-                dayBoundaryIndices = remember(planificationBreaks) { planificationBreaks.sorted() },
-                // RIC-114 : mêmes coupures que le total, les segments et le profil (voir
-                // GpxImportViewModel.planificationBreaks) : la bulle affiche la distance de l'axe.
-                seriesBreaks = planificationBreaks,
+                // RIC-265 : un parcours de la Planification est purement géométrique : ni jonction de
+                // jour, ni coupure de série (dayBoundaryIndices et seriesBreaks restent vides). Les
+                // bivouacs, même ceux d'un trek dupliqué, ne coupent rien : le tracé est continu, la
+                // distance du total, des segments, du profil et de la bulle est la même.
                 selectedLayer = selectedLayer,
                 recenterSignal = recenterSignal,
                 visibleHeightPx = visibleMapHeightPx,
+                        topInsetPx = mapTopInsetPx,
                 onTrackTapped = viewModel::addBivouacPoint,
                 onBivouacMoved = viewModel::moveBivouacPoint,
                 onBivouacDragPreview = viewModel::previewBivouacDrag,
+                cursorIndex = profileCursor.index,
+                onCursorChanged = profileCursor::place,
+                cursorInteractive = false,
+                onCursorCleared = profileCursor::clear,
+                // Lot R3 : un repère « ! » au début de chaque passage difficile du parcours ouvert.
+                difficultMarkers = remember(loaded.track) { difficultPassageStarts(loaded.track) },
                 modifier = Modifier.fillMaxSize(),
             )
             Column(
@@ -498,15 +593,22 @@ fun GpxImportScreen(
                 // calibration for a trace that's still open while it's changed in Réglages (BIV-16
                 // recette: this was already handled for segments below, missed here).
                 stats = TrackStatsCalculator.recomputeDuration(loaded.stats, activeCalibration),
+                cursorIndex = profileCursor.index,
+                onCursorDragged = profileCursor::place,
                 bivouacPoints = bivouacPoints,
                 elevationMarkerPoints = effectiveBivouacPoints,
                 segments = segments,
                 dirty = dirty,
                 isBanked = currentBankedId != null,
+                hasRouteAnchors = loaded.track.anchors != null,
+                onEditRouteClick = { viewModel.requestEditOpenRoute(onEditOpenRouteClick) },
+                onMakeEditableClick = viewModel::requestMakeEditable,
+                onEstimateElevationClick = viewModel::estimateElevation,
                 onCloseClick = viewModel::requestClose,
                 onSaveClick = viewModel::requestSave,
                 onRenameClick = viewModel::requestRename,
                 onDuplicateClick = viewModel::requestDuplicate,
+                onReverseClick = viewModel::reverseOpenTrack,
                 onDeleteClick = viewModel::requestDelete,
                 onRemovePoint = viewModel::removeBivouacPoint,
                 onExportSegment = { index, segment ->
@@ -516,11 +618,30 @@ fun GpxImportScreen(
                     // changements de configuration, cf. Lint LocalContextGetResourceValueCall.
                     val baseName = loaded.track.name ?: defaultTrackName
                     val dayName = String.format(Locale.getDefault(), segmentExportNameFormat, baseName, index + 1)
-                    context.startActivity(GpxExporter.openIntent(context, segment.points, dayName))
+                    // RIC-23 (lot D2) : l'écriture du fichier se fait ici, dans le gestionnaire de
+                    // toucher : un échec affiche le message commun, aucune autre app ne s'ouvre.
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX d'un jour") { // i18n-ok : message de journal, jamais affiché
+                        GpxExporter.openIntent(context, segment.points, dayName, elevationEstimated = loaded.track.elevationEstimated)
+                    }.fold(
+                        onSuccess = { intent -> context.startActivity(intent) },
+                        onFailure = viewModel::reportWriteFailure,
+                    )
                 },
                 onExportTrack = {
                     val name = loaded.track.name ?: defaultTrackName
-                    context.startActivity(GpxExporter.openIntent(context, loaded.track.points, name))
+                    runWriting(EXPORT_LOG_TAG, "Échec de l'export GPX de la trace entière") { // i18n-ok : message de journal, jamais affiché
+                        GpxExporter.openIntent(
+                            context,
+                            loaded.track.points,
+                            name,
+                            loaded.track.anchors,
+                            loaded.track.elevationEstimated,
+                            loaded.track.difficultPassages,
+                        )
+                    }.fold(
+                        onSuccess = { intent -> context.startActivity(intent) },
+                        onFailure = viewModel::reportWriteFailure,
+                    )
                 },
                 onWeatherClick = { point ->
                     val url = MeteoblueLink.forCoordinates(point.latitude, point.longitude)
@@ -599,30 +720,16 @@ fun GpxImportScreen(
     }
 
     nameDialogRequest?.let { request ->
-        var name by remember(request) { mutableStateOf(request.suggestedName) }
-        AlertDialog(
-            onDismissRequest = viewModel::dismissNameDialog,
-            title = { Text(stringResource(nameDialogTitleRes(request.purpose))) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    // RIC-176 : majuscule automatique en début de phrase, comme le champ de note du
-                    // journal ; un nom de trace est du texte libre, pas un identifiant.
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.confirmNameDialog(name) }) {
-                    Text(stringResource(R.string.common_save_button))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissNameDialog) { Text(stringResource(R.string.common_cancel_button)) }
-            },
-        )
+        // remember(request) : le nom proposé n'est relu que pour une nouvelle demande, comme quand
+        // le champ vivait ici (voir TrackNameDialog).
+        key(request) {
+            TrackNameDialog(
+                title = stringResource(nameDialogTitleRes(request.purpose)),
+                suggestedName = request.suggestedName,
+                onConfirm = viewModel::confirmNameDialog,
+                onDismiss = viewModel::dismissNameDialog,
+            )
+        }
     }
 
     deleteTarget?.let { target ->
@@ -643,6 +750,117 @@ fun GpxImportScreen(
         )
     }
 
+    // RIC-23 (lot D2) : message commun d'un échec d'écriture demandée (enregistrer, dupliquer,
+    // renommer, modifier un parcours, export GPX).
+    writeFailure?.let { failure -> WriteFailureDialog(failure, onDismiss = viewModel::dismissWriteFailure) }
+
+    // RIC-23 (lot F2) : la proposition d'estimer l'altitude d'une trace importée sans altitude.
+    // Fermer par l'extérieur ou par le retour système vaut refus (une seule proposition par chargement).
+    if (elevationEstimateOffer) {
+        AlertDialog(
+            onDismissRequest = viewModel::declineElevationEstimate,
+            title = { Text(stringResource(R.string.planif_elevation_estimate_dialog_title)) },
+            text = { Text(stringResource(R.string.planif_elevation_estimate_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::estimateElevation) {
+                    Text(stringResource(R.string.planif_elevation_estimate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::declineElevationEstimate) {
+                    Text(stringResource(R.string.planif_elevation_estimate_decline))
+                }
+            },
+        )
+    }
+
+    // Pendant le calcul (le téléchargement des tuiles peut durer) : un voile modal avec un indicateur
+    // indéterminé, sans texte (aucune chaîne de plus que l'inventaire v28). Le retour système
+    // l'interrompt : rien ne s'applique.
+    if (elevationEstimating) {
+        Dialog(onDismissRequest = viewModel::cancelElevationEstimate) {
+            CircularProgressIndicator()
+        }
+    }
+
+    // Même registre que l'échec d'ouverture d'une trace de la banque (bankOpenError ci-dessous) :
+    // popup titre + message + « OK ». Le titre est celui de la proposition (pas de chaîne de plus).
+    if (elevationEstimateFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissElevationEstimateFailure,
+            title = { Text(stringResource(R.string.planif_elevation_estimate_dialog_title)) },
+            text = { Text(stringResource(R.string.planif_elevation_estimate_failed)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissElevationEstimateFailure) { Text(stringResource(R.string.common_ok_button)) }
+            },
+        )
+    }
+
+    // RIC-23 (lot G2) : « Rendre la trace modifiable ». Dialogue d'entrée ; fermer par l'extérieur ou
+    // par le retour système vaut « Annuler ».
+    if (revecIntro) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissMakeEditable,
+            title = { Text(stringResource(R.string.planif_menu_make_editable)) },
+            text = { Text(stringResource(R.string.revec_intro_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::startMakeEditable) { Text(stringResource(R.string.revec_intro_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissMakeEditable) { Text(stringResource(R.string.common_cancel_button)) }
+            },
+        )
+    }
+
+    // Dialogue de progression : essai, tronçon i / N puis affinage j / M, barre déterminée de la
+    // phase en cours. Fermer par l'extérieur ou par le retour système vaut « Annuler » : rien ne change.
+    revecProgress?.let { progress ->
+        AlertDialog(
+            onDismissRequest = viewModel::cancelMakeEditable,
+            title = { Text(stringResource(R.string.revec_progress_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.revec_progress_trial, progress.attempt))
+                    if (progress.showsStepLine) {
+                        Text(stringResource(progress.stepLineRes, progress.done, progress.total))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::cancelMakeEditable) { Text(stringResource(R.string.common_cancel_button)) }
+            },
+        )
+    }
+
+    // BRouter absent, non liable, pas prêt ou carré manquant : les dialogues du lot B, tels quels.
+    revecRefusal?.let { refusal -> brouterDialogKind(refusal) }?.let { kind ->
+        BRouterDialog(
+            kind = kind,
+            onInstall = {
+                viewModel.dismissRevecRefusal()
+                startActivitySafely(context, BRouterEngine.storeIntent())
+            },
+            onOpenBRouter = {
+                viewModel.dismissRevecRefusal()
+                startActivitySafely(context, BRouterEngine.openSilentlyIntent())
+            },
+            onDismiss = viewModel::dismissRevecRefusal,
+        )
+    }
+
+    if (revecFailed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRevecFailure,
+            title = { Text(stringResource(R.string.planif_menu_make_editable)) },
+            text = { Text(stringResource(R.string.revec_failed_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissRevecFailure) { Text(stringResource(R.string.common_ok_button)) }
+            },
+        )
+    }
+
     // RIC-127 (suite) : popup plutôt qu'écran plein : voir la kdoc de bankOpenError.
     bankOpenError?.let { message ->
         AlertDialog(
@@ -655,6 +873,25 @@ fun GpxImportScreen(
         )
     }
 }
+
+private const val EXPORT_LOG_TAG = "GpxImportScreen"
+
+/** RIC-23 (lot G2) : lance [intent] (magasin, BRouter) sans jamais faire planter l'app. */
+private fun startActivitySafely(context: Context, intent: Intent) {
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        Log.w(EXPORT_LOG_TAG, "Aucune activité pour l'intent BRouter", e) // i18n-ok : message de journal, jamais affiché
+    } catch (e: SecurityException) {
+        Log.w(EXPORT_LOG_TAG, "Intent BRouter refusé", e) // i18n-ok : message de journal, jamais affiché
+    }
+}
+
+// Marge basse du tiroir : 40 dp seule (Loading, Error), plus la hauteur du bouton flottant (56 dp)
+// quand celui de la banque est affiché (Idle).
+private val SHEET_BOTTOM_PADDING = 40.dp
+private val FAB_HEIGHT = 56.dp
+private val SHEET_BOTTOM_PADDING_WITH_FAB = SHEET_BOTTOM_PADDING + FAB_HEIGHT
 
 // Only Idle/Loading/Error: the Loaded state has its own three-stop drawer (BIV-57), see
 // ThreeStopPlanificationDetail: GpxImportScreen switches away from this BottomSheetScaffold
@@ -669,6 +906,8 @@ private fun TrackSheetContent(
     onOpenBankedClick: (String) -> Unit,
     onRenameBankedClick: (id: String, name: String) -> Unit,
     onDeleteBankedClick: (id: String, name: String) -> Unit,
+    hasRouteAnchors: suspend (id: String) -> Boolean,
+    onEditRouteBankedClick: (id: String) -> Unit,
     onSheetTopMeasured: (Float) -> Unit,
 ) {
     Column(
@@ -677,7 +916,10 @@ private fun TrackSheetContent(
             .verticalScroll(scrollState)
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 40.dp)
+            .padding(
+                top = 4.dp,
+                bottom = if (uiState is GpxImportUiState.Idle) SHEET_BOTTOM_PADDING_WITH_FAB else SHEET_BOTTOM_PADDING,
+            )
             .onGloballyPositioned { onSheetTopMeasured(it.positionInRoot().y) },
     ) {
         when (uiState) {
@@ -694,6 +936,8 @@ private fun TrackSheetContent(
                         onClick = { onOpenBankedClick(entry.id) },
                         onRename = { onRenameBankedClick(entry.id, entry.name) },
                         onDelete = { onDeleteBankedClick(entry.id, entry.name) },
+                        hasRouteAnchors = hasRouteAnchors,
+                        onEditRoute = { onEditRouteBankedClick(entry.id) },
                     )
                 }
             }
@@ -725,8 +969,16 @@ private fun BankedTrackRow(
     onClick: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    hasRouteAnchors: suspend (id: String) -> Boolean,
+    onEditRoute: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    // RIC-23 (lot D) : « Modifier le parcours » n'existe que si le fichier porte ses points d'appui,
+    // ce que seule la lecture du fichier dit. Une lecture par ouverture de menu (jamais pour toute
+    // la liste), retenue tant que l'entrée ne change pas. Le menu ne s'affiche qu'une fois la
+    // réponse connue : il n'a ainsi jamais à grandir sous le doigt.
+    var routeAnchors by remember(entry.id, entry.savedAt) { mutableStateOf<Boolean?>(null) }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bivouacCount = entry.bivouacTrackPointIndices.split(",").count { it.isNotBlank() }
     Column(
@@ -775,7 +1027,19 @@ private fun BankedTrackRow(
                 }
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(
+                    onClick = {
+                        if (routeAnchors != null) {
+                            menuExpanded = true
+                        } else {
+                            scope.launch {
+                                routeAnchors = hasRouteAnchors(entry.id)
+                                menuExpanded = true
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = stringResource(R.string.journal_detail_menu_description),
@@ -783,18 +1047,27 @@ private fun BankedTrackRow(
                     )
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
-                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        onClick = { menuExpanded = false; onRename() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.common_delete_button)) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        },
-                        onClick = { menuExpanded = false; onDelete() },
-                    )
+                    for (action in bankRowMenuActions(hasRouteAnchors = routeAnchors == true)) {
+                        when (action) {
+                            BankRowMenuAction.RENAME -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = { menuExpanded = false; onRename() },
+                            )
+                            BankRowMenuAction.EDIT_ROUTE -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.route_edit_menu_item)) },
+                                leadingIcon = { Icon(Icons.Default.EditRoad, contentDescription = null) },
+                                onClick = { menuExpanded = false; onEditRoute() },
+                            )
+                            BankRowMenuAction.DELETE -> DropdownMenuItem(
+                                text = { Text(stringResource(R.string.common_delete_button)) },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                },
+                                onClick = { menuExpanded = false; onDelete() },
+                            )
+                        }
+                    }
                 }
             }
         }

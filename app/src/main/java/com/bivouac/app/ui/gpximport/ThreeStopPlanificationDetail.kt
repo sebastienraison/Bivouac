@@ -27,9 +27,12 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditRoad
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.DropdownMenu
@@ -60,7 +63,6 @@ import androidx.compose.ui.unit.dp
 import com.bivouac.app.R
 import com.bivouac.app.data.gpx.TrackStats
 import com.bivouac.app.data.model.BivouacPoint
-import com.bivouac.app.data.model.DayJunctions
 import com.bivouac.app.data.model.HikeTrack
 import com.bivouac.app.data.model.Segment
 import com.bivouac.app.data.model.TrackPoint
@@ -75,6 +77,7 @@ import com.bivouac.app.ui.components.StatsRows
 import com.bivouac.app.ui.components.ThreeStopDrawerHandle
 import com.bivouac.app.ui.components.ThreeStopDrawerStopRow
 import com.bivouac.app.ui.components.rememberThreeStopDrawerState
+import com.bivouac.app.ui.route.DifficultSignalLine
 import kotlin.math.roundToInt
 
 // ElevationProfile's own Canvas is a fixed 72dp + its 14dp bottom axis regardless of content
@@ -82,7 +85,7 @@ import kotlin.math.roundToInt
 // composable wraps it in below (98dp), plus a small margin against label-descender/antialiasing
 // overhang right at the block's own bottom edge: see the comment on profileHeightPx below for
 // why this is a constant rather than an onGloballyPositioned measurement.
-private val PROFILE_BLOCK_HEIGHT_DP = 106.dp
+internal val PROFILE_BLOCK_HEIGHT_DP = 106.dp
 
 /**
  * Planification's take on the three-stop drawer (BIV-54): all the drag/anchor/nested-scroll
@@ -105,10 +108,18 @@ internal fun ThreeStopPlanificationDetail(
     segments: List<Segment>,
     dirty: Boolean,
     isBanked: Boolean,
+    // RIC-23 (lot D3) : la trace en mémoire porte des points d'appui (un parcours créé dans Bivouac).
+    hasRouteAnchors: Boolean,
+    onEditRouteClick: () -> Unit,
+    // RIC-23 (lot G2) : « Rendre la trace modifiable » du menu ⋮ (trace sans points d'appui).
+    onMakeEditableClick: () -> Unit,
+    // RIC-23 (lot F2) : « Estimer l'altitude » du menu ⋮ (trace sans altitude exploitable).
+    onEstimateElevationClick: () -> Unit,
     onCloseClick: () -> Unit,
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
     onDuplicateClick: () -> Unit,
+    onReverseClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onRemovePoint: (String) -> Unit,
     onExportSegment: (index: Int, segment: Segment) -> Unit,
@@ -119,6 +130,10 @@ internal fun ThreeStopPlanificationDetail(
     onWeatherClick: (TrackPoint) -> Unit,
     nonFreeFeaturesDisabled: Boolean = false,
     onSheetTopMeasured: (Int) -> Unit,
+    // RIC-23 (lot P1) : curseur du profil, partagé avec la carte (voir PlanificationCursor). Rien
+    // n'est enregistré : c'est un repère de lecture.
+    cursorIndex: Int? = null,
+    onCursorDragged: (Int) -> Unit = {},
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -128,7 +143,10 @@ internal fun ThreeStopPlanificationDetail(
         // Rekeyé quand le bloc segments se démonte (dernier bivouac supprimé) : une mesure
         // figée d'un bloc qui n'existe plus gardait sinon le cran Détails à sa vieille hauteur,
         // avec une grande zone vide à la place de la table (RIC-95 recette, 2e passe).
-        var measuredSegmentsAdditionPx by remember(bivouacPoints.isEmpty()) { mutableIntStateOf(0) }
+        // Lot R3 : le contenu de Détails est aussi la liste des passages difficiles ; la mesure est donc reclée
+        // sur la présence de l'un OU de l'autre, pour ne pas garder la hauteur figée d'un contenu disparu.
+        val hasDetailContent = bivouacPoints.isNotEmpty() || track.difficultPassages.isNotEmpty()
+        var measuredSegmentsAdditionPx by remember(hasDetailContent) { mutableIntStateOf(0) }
         val navigationBarHeightPx = WindowInsets.navigationBars.getBottom(density).toFloat()
         val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
         // Le calcul des crans vit dans computePlanificationDrawerHeights (RIC-224, testé en JVM),
@@ -165,9 +183,10 @@ internal fun ThreeStopPlanificationDetail(
         val drawer = rememberThreeStopDrawerState(
             anchors = anchors,
             trackKey = track,
-            // Sans bivouac, le cran Détails n'a aucun contenu propre : bouton grisé et inerte
-            // plutôt qu'une navigation vers un cran vide (RIC-95 recette 2, décision produit).
-            detailEnabled = bivouacPoints.isNotEmpty(),
+            // Sans bivouac ni passage difficile, le cran Détails n'a aucun contenu propre : bouton grisé
+            // et inerte plutôt qu'une navigation vers un cran vide (RIC-95 recette 2, décision produit ;
+            // lot R3 : les passages difficiles sont un contenu).
+            detailEnabled = hasDetailContent,
         )
 
         Surface(
@@ -207,9 +226,17 @@ internal fun ThreeStopPlanificationDetail(
                         TrackActionsRow(
                             dirty = dirty,
                             isBanked = isBanked,
+                            hasRouteAnchors = hasRouteAnchors,
+                            pointCount = track.points.size,
+                            elevationAvailable = stats.elevationAvailable,
+                            nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
                             onSaveClick = onSaveClick,
                             onRenameClick = onRenameClick,
+                            onEditRouteClick = onEditRouteClick,
+                            onMakeEditableClick = onMakeEditableClick,
+                            onEstimateElevationClick = onEstimateElevationClick,
                             onDuplicateClick = onDuplicateClick,
+                            onReverseClick = onReverseClick,
                             onDeleteClick = onDeleteClick,
                             onExportClick = onExportTrack,
                             onCloseClick = onCloseClick,
@@ -228,24 +255,23 @@ internal fun ThreeStopPlanificationDetail(
                         )
                     }
                     StatsRows(stats, muted = bivouacPoints.isNotEmpty())
+                    // Lot R3 : la même ligne de signal qu'en création, sous les chiffres ; elle amène à Détails.
+                    if (track.difficultPassages.isNotEmpty()) {
+                        DifficultSignalLine(track.difficultPassages.size, onClick = { drawer.animateTo(DrawerStop.DETAIL) })
+                    }
                     ThreeStopDrawerStopRow(drawer)
                 }
 
-                val planificationBreaks = remember(track, bivouacPoints) {
-                    DayJunctions.planificationSeriesBreaks(track.points, bivouacPoints.map { it.trackPointIndex })
-                }
                 ElevationProfile(
                     points = track.points,
                     bivouacPoints = elevationMarkerPoints,
-                    // RIC-126, RIC-223 : même raisonnement que HikeMapView côté GpxImportScreen : on
-                    // passe les coupures d'enregistrement (DayJunctions.planificationSeriesBreaks),
-                    // pas tous les bivouacs ; le profil y applique le seuil de 50 m pour son seul
-                    // dessin (interruption de la courbe). Sans ça, le profil d'un trek dupliqué
-                    // depuis le Journal annoncerait plus de kilomètres que les statistiques
-                    // affichées juste au-dessus.
-                    dayBoundaryIndices = remember(planificationBreaks) { planificationBreaks.sorted() },
-                    // RIC-114 : mêmes coupures que le total et les segments affichés au-dessus.
-                    seriesBreaks = planificationBreaks,
+                    // Lot R3 : les passages difficiles de la trace ouverte, en indices de ses points.
+                    difficultPassages = track.difficultPassages,
+                    // RIC-265 : parcours purement géométrique, aucune coupure de série ni jonction de jour :
+                    // même distance que le total et les segments affichés au-dessus.
+                    cursorIndex = cursorIndex,
+                    onCursorDragged = onCursorDragged,
+                    cursorOnTap = true,
                     modifier = Modifier
                         .padding(horizontal = 20.dp)
                         .padding(top = 10.dp, bottom = 2.dp),
@@ -261,7 +287,7 @@ internal fun ThreeStopPlanificationDetail(
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp))
                 Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
 
-                if (bivouacPoints.isNotEmpty()) {
+                if (hasDetailContent) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -272,17 +298,21 @@ internal fun ThreeStopPlanificationDetail(
                             .padding(horizontal = 20.dp)
                             .onGloballyPositioned { measuredSegmentsAdditionPx = it.size.height },
                     ) {
-                        SegmentsList(
-                            track = track,
-                            segments = segments,
-                            totalStats = stats,
-                            bivouacPoints = bivouacPoints,
-                            onRemovePoint = onRemovePoint,
-                            onExportSegment = onExportSegment,
-                            onWeatherClick = onWeatherClick,
-                            nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
-                            elevationAvailable = stats.elevationAvailable,
-                        )
+                        // Lot R3 : la liste des passages difficiles en tête, le tableau des jours dessous.
+                        PlanificationDifficultList(track)
+                        if (bivouacPoints.isNotEmpty()) {
+                            SegmentsList(
+                                track = track,
+                                segments = segments,
+                                totalStats = stats,
+                                bivouacPoints = bivouacPoints,
+                                onRemovePoint = onRemovePoint,
+                                onExportSegment = onExportSegment,
+                                onWeatherClick = onWeatherClick,
+                                nonFreeFeaturesDisabled = nonFreeFeaturesDisabled,
+                                elevationAvailable = stats.elevationAvailable,
+                            )
+                        }
                     }
                 }
             }
@@ -290,17 +320,64 @@ internal fun ThreeStopPlanificationDetail(
     }
 }
 
+/** RIC-23 (lot D3) : les entrées du menu ⋮ de la trace ouverte, dans l'ordre d'affichage. */
+internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, REVERSE, ESTIMATE_ELEVATION, DUPLICATE, EXPORT, DELETE }
+
+/**
+ * « Modifier le parcours » entre Renommer et Dupliquer, seulement si la trace ouverte est une entrée
+ * de la banque ([isBanked]) ET porte des points d'appui ([hasRouteAnchors], lus sur la trace en
+ * mémoire : aucune lecture de fichier). Un GPX importé, même marqué, ne l'a pas tant qu'il n'est pas
+ * enregistré en banque. Sinon, le menu d'avant.
+ *
+ * Lot F2 : « Estimer l'altitude » vient juste après, tant que la trace ouverte n'a pas d'altitude
+ * exploitable ([elevationAvailable] faux, critère de RIC-231) ET que l'interrupteur des fonctions non
+ * libres est actif ([nonFreeFeaturesDisabled] faux).
+ *
+ * Lot G2 : « Rendre la trace modifiable » à la place de « Modifier le parcours » (les deux sont
+ * exclusifs), pour une trace SANS points d'appui et d'au moins deux points ([pointCount]), banquée
+ * ou non, que BRouter soit installé ou non (c'est la sonde qui le dira).
+ *
+ * Lot Q : « Inverser le parcours » pour toute trace d'au moins deux points, juste sous « Modifier le
+ * parcours » ou « Rendre la trace modifiable » (recette du 12/11), donc avant « Estimer l'altitude » ;
+ * sous « Renommer » quand aucune des deux n'est proposée.
+ */
+internal fun openTraceMenuActions(
+    isBanked: Boolean,
+    hasRouteAnchors: Boolean,
+    elevationAvailable: Boolean,
+    nonFreeFeaturesDisabled: Boolean,
+    pointCount: Int,
+): List<OpenTraceMenuAction> = buildList {
+    add(OpenTraceMenuAction.RENAME)
+    if (isBanked && hasRouteAnchors) add(OpenTraceMenuAction.EDIT_ROUTE)
+    if (!hasRouteAnchors && pointCount >= 2) add(OpenTraceMenuAction.MAKE_EDITABLE)
+    // Lot Q : juste sous l'entrée de modification, pour toute trace d'au moins deux points, créée ici ou importée.
+    if (pointCount >= 2) add(OpenTraceMenuAction.REVERSE)
+    if (!elevationAvailable && !nonFreeFeaturesDisabled) add(OpenTraceMenuAction.ESTIMATE_ELEVATION)
+    add(OpenTraceMenuAction.DUPLICATE)
+    add(OpenTraceMenuAction.EXPORT)
+    add(OpenTraceMenuAction.DELETE)
+}
+
 // Trailing icons on the title row of an open trace. Order matters and is deliberate: save, then
 // the overflow menu (duplicate/delete), then close last: see CONCEPTION notes. The overflow menu
 // never holds save or close, both stay standalone; reused identically on each home screen list row
 // (minus save, nothing to save from there) to keep the convention consistent across the app.
 @Composable
-private fun TrackActionsRow(
+internal fun TrackActionsRow(
     dirty: Boolean,
     isBanked: Boolean,
+    hasRouteAnchors: Boolean,
+    pointCount: Int,
+    elevationAvailable: Boolean,
+    nonFreeFeaturesDisabled: Boolean,
     onSaveClick: () -> Unit,
     onRenameClick: () -> Unit,
+    onEditRouteClick: () -> Unit,
+    onMakeEditableClick: () -> Unit,
+    onEstimateElevationClick: () -> Unit,
     onDuplicateClick: () -> Unit,
+    onReverseClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onExportClick: () -> Unit,
     onCloseClick: () -> Unit,
@@ -324,30 +401,54 @@ private fun TrackActionsRow(
                 Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.journal_detail_menu_description))
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    enabled = isBanked,
-                    onClick = { menuExpanded = false; onRenameClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.planification_menu_duplicate)) },
-                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                    onClick = { menuExpanded = false; onDuplicateClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.planification_menu_export)) },
-                    leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
-                    onClick = { menuExpanded = false; onExportClick() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.common_delete_button)) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    },
-                    enabled = isBanked,
-                    onClick = { menuExpanded = false; onDeleteClick() },
-                )
+                for (action in openTraceMenuActions(isBanked, hasRouteAnchors, elevationAvailable, nonFreeFeaturesDisabled, pointCount)) {
+                    when (action) {
+                        OpenTraceMenuAction.RENAME -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.journal_detail_menu_rename)) },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            enabled = isBanked,
+                            onClick = { menuExpanded = false; onRenameClick() },
+                        )
+                        OpenTraceMenuAction.EDIT_ROUTE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.route_edit_menu_item)) },
+                            leadingIcon = { Icon(Icons.Default.EditRoad, contentDescription = null) },
+                            onClick = { menuExpanded = false; onEditRouteClick() },
+                        )
+                        OpenTraceMenuAction.MAKE_EDITABLE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planif_menu_make_editable)) },
+                            leadingIcon = { Icon(Icons.Default.Route, contentDescription = null) },
+                            onClick = { menuExpanded = false; onMakeEditableClick() },
+                        )
+                        OpenTraceMenuAction.ESTIMATE_ELEVATION -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planif_menu_estimate_elevation)) },
+                            leadingIcon = { Icon(Icons.Default.Terrain, contentDescription = null) },
+                            onClick = { menuExpanded = false; onEstimateElevationClick() },
+                        )
+                        OpenTraceMenuAction.DUPLICATE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_duplicate)) },
+                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                            onClick = { menuExpanded = false; onDuplicateClick() },
+                        )
+                        OpenTraceMenuAction.REVERSE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_reverse)) },
+                            leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                            onClick = { menuExpanded = false; onReverseClick() },
+                        )
+                        OpenTraceMenuAction.EXPORT -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.planification_menu_export)) },
+                            leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                            onClick = { menuExpanded = false; onExportClick() },
+                        )
+                        OpenTraceMenuAction.DELETE -> DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_delete_button)) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            },
+                            enabled = isBanked,
+                            onClick = { menuExpanded = false; onDeleteClick() },
+                        )
+                    }
+                }
             }
         }
         IconButton(onClick = onCloseClick) {

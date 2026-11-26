@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v25.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v40.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v25.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v40.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -63,9 +63,10 @@
     <string name="planification_bivouac_weather_description">Météo au point de bivouac</string>
 
     <!-- Import GPX -->
-    <string name="gpximport_empty_title">Aucune trace en préparation</string>
-    <string name="gpximport_empty_subtitle">Ouvrir une trace pour commencer à placer des points de bivouac.</string>
-    <string name="gpximport_open_track_button">Ouvrir une trace</string>
+    <string name="gpximport_empty_title">Aucun parcours en préparation</string>
+    <string name="gpximport_empty_subtitle">Charger un parcours, ou en créer un sur la carte.</string>
+    <string name="gpximport_open_track_button">Charger un parcours</string>
+    <string name="gpximport_bank_fab_label">Charger ou créer\nun parcours</string>
 
     <!-- Journal liste -->
     <string name="journal_list_screen_title">Journal</string>
@@ -261,7 +262,7 @@
     <string name="settings_manual_penalty_field_label">Pénalité D+</string>
     <string name="settings_nonfree_section_title">Fonctionnalités non libres</string>
     <string name="settings_nonfree_toggle_label">Désactiver les fonctions non libres</string>
-    <string name="settings_nonfree_toggle_description">Coupe le fond satellite Esri et le lien météo Meteoblue</string>
+    <string name="settings_nonfree_toggle_description">Coupe le fond satellite Esri, le lien météo Meteoblue et l\'altitude estimée Copernicus</string>
 
     <!-- Stockage et espace utilisé -->
     <string name="photo_purge_progress_title">Purge des photos en cours</string>
@@ -700,4 +701,179 @@
     <!-- Formats (dates, nombres, unités) -->
     <string name="app_language_tag">fr</string>
     <string name="bivouac_detected_gap_hours_minutes">%1$dh%2$s</string>
+
+    <!-- Création de parcours (RIC-23) -->
+    <string name="route_create_button">Créer un parcours</string>
+    <string name="route_create_title">Nouveau parcours</string>
+    <plurals name="route_create_stats">
+        <item quantity="one">%1$d point</item>
+        <item quantity="many">%1$d points</item>
+        <item quantity="other">%1$d points</item>
+    </plurals>
+    <string name="route_create_stats_loop">%1$d points · boucle</string>
+    <string name="route_create_undo_description">Annuler la dernière action</string>
+    <string name="route_create_quit_description">Quitter la création</string>
+    <string name="route_create_hint">Appui court : point suivant. Appui long : modifier un point ou un tronçon.</string>
+    <string name="route_save_dialog_title">Enregistrer le parcours</string>
+    <string name="route_segment_title">Tronçon %1$d</string>
+    <string name="route_segment_straight_title">Tronçon %1$d · ligne droite</string>
+    <string name="route_segment_stats">%1$s km · D+ %2$s m · D- %3$s m</string>
+    <string name="route_segment_straight_option">Aller en ligne droite</string>
+    <string name="route_segment_straight_option_detail">Ignore les sentiers entre ces deux points.</string>
+    <string name="route_segment_insert_option">Insérer un point de passage</string>
+    <string name="route_segment_insert_option_detail">Force le passage par un lieu choisi sur la carte.</string>
+    <string name="route_segment_follow_option">Suivre les sentiers</string>
+    <string name="route_segment_follow_option_detail">Recalcule ce tronçon par les chemins.</string>
+    <string name="route_insert_mode_text">Toucher la carte pour placer le point de passage</string>
+    <string name="route_move_mode_text">Toucher la carte à la nouvelle place du point</string>
+    <string name="route_point_title">Point %1$d</string>
+    <string name="route_point_altitude">Altitude %1$s m</string>
+    <string name="route_point_move_option">Déplacer</string>
+    <string name="route_point_move_option_detail">Toucher ensuite la carte à la nouvelle place.</string>
+    <string name="route_point_delete_option">Supprimer</string>
+    <string name="route_point_delete_option_detail">Les deux tronçons voisins n\'en font plus qu\'un, recalculé.</string>
+    <string name="route_brouter_missing_data_title">Données manquantes</string>
+    <string name="route_brouter_missing_data_body">BRouter n\'a pas les données de cette zone (carré %1$s) : elles se téléchargent dans BRouter.</string>
+    <string name="route_brouter_open_button">Ouvrir BRouter</string>
+    <string name="route_brouter_close_button">Fermer</string>
+    <string name="route_brouter_not_installed_title">BRouter n\'est pas installé</string>
+    <string name="route_brouter_not_installed_body">Les itinéraires sont calculés par BRouter, une application libre à installer à part.</string>
+    <string name="route_brouter_install_button">Installer BRouter</string>
+    <string name="route_brouter_not_ready_title">BRouter n\'est pas prêt</string>
+    <string name="route_brouter_not_ready_body">BRouter doit être ouvert une fois, avec les données de la zone téléchargées.</string>
+    <string name="route_brouter_error">Calcul impossible : %1$s</string>
+
+    <!-- Réédition de parcours (RIC-23) -->
+    <string name="route_edit_menu_item">Modifier le parcours</string>
+    <string name="route_edit_title">Modifier le parcours</string>
+    <plurals name="route_edit_bivouac_removed_title">
+        <item quantity="one">Un bivouac sera retiré</item>
+        <item quantity="many">%1$d bivouacs seront retirés</item>
+        <item quantity="other">%1$d bivouacs seront retirés</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_removed_body">
+        <item quantity="one">Le nouveau tracé passe à plus de 200 m du bivouac n° %1$s : il sera retiré.</item>
+        <item quantity="many">Le nouveau tracé passe à plus de 200 m des bivouacs n° %1$s : ils seront retirés.</item>
+        <item quantity="other">Le nouveau tracé passe à plus de 200 m des bivouacs n° %1$s : ils seront retirés.</item>
+    </plurals>
+    <plurals name="route_edit_bivouac_kept">
+        <item quantity="one">L\'autre bivouac est replacé sur le tracé, au plus près.</item>
+        <item quantity="many">Les %1$d autres bivouacs sont replacés sur le tracé, au plus près.</item>
+        <item quantity="other">Les %1$d autres bivouacs sont replacés sur le tracé, au plus près.</item>
+    </plurals>
+    <string name="route_edit_back_to_route">Revenir au tracé</string>
+
+    <!-- Navigation et commun -->
+    <string name="common_save_failed_title">Enregistrement impossible</string>
+
+    <!-- Planification -->
+    <string name="gpximport_export_chooser_title">Ouvrir la trace</string>
+
+    <!-- Création de parcours (RIC-23, lot F1) -->
+    <string name="route_segment_elevation_missing">Sans altitude : le dénivelé de ce tronçon est incertain</string>
+    <plurals name="route_create_elevation_partial">
+        <item quantity="one">D+ partiel : %1$d tronçon sans altitude</item>
+        <item quantity="many">D+ partiel : %1$d tronçons sans altitude</item>
+        <item quantity="other">D+ partiel : %1$d tronçons sans altitude</item>
+    </plurals>
+
+    <!-- Planification (RIC-23, lot F2 : altitude estimée) -->
+    <string name="planif_elevation_estimate_dialog_title">Trace sans altitude</string>
+    <string name="planif_elevation_estimate_dialog_body">Cette trace n\'a pas d\'altitude. Bivouac peut l\'estimer avec un modèle de terrain (Copernicus GLO-30) en téléchargeant environ 3 Mo.</string>
+    <string name="planif_elevation_estimate_confirm">Estimer</string>
+    <string name="planif_elevation_estimate_decline">Garder sans altitude</string>
+    <string name="planif_menu_estimate_elevation">Estimer l\'altitude</string>
+    <string name="planif_elevation_estimate_failed">Altitude indisponible pour l\'instant : vérifier la connexion et réessayer depuis le menu.</string>
+
+    <!-- Réglages -->
+    <string name="settings_credits_elevation_label">Altitude</string>
+    <string name="settings_credits_copernicus_name">Copernicus DEM GLO-30</string>
+    <string name="settings_credits_copernicus_notice">produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</string>
+
+    <!-- Planification (RIC-23, lot G : rendre la trace modifiable) -->
+    <string name="planif_menu_make_editable">Rendre la trace modifiable</string>
+    <string name="revec_intro_body">Bivouac va recalculer la trace par les sentiers, tronçon par tronçon. Là où aucun chemin ne correspond, le tronçon passe en ligne droite. La trace d\'origine est conservée.</string>
+    <string name="revec_intro_confirm">Convertir</string>
+    <string name="revec_progress_title">Calcul du parcours</string>
+    <string name="revec_progress_trial">Essai %1$d</string>
+    <string name="revec_progress_leg">Tronçon %1$d / %2$d</string>
+    <string name="revec_progress_refine">Affinage %1$d / %2$d</string>
+    <string name="revec_failed_body">Le calcul par les sentiers n\'a pas abouti. La trace reste telle quelle.</string>
+
+    <!-- Création de parcours, mode résultat (RIC-23, lot I : deux niveaux) -->
+    <string name="revec_level_prompt">Suivre au mieux :</string>
+    <string name="revec_level_close">Trace</string>
+    <string name="revec_level_trails">Sentiers</string>
+
+    <!-- Planification (RIC-23, lot Q : inverser le parcours) -->
+    <string name="planification_menu_reverse">Inverser le parcours</string>
+
+    <!-- Création de parcours (RIC-23, lot R2 : itinéraires) -->
+    <string name="route_variant_classic">Classique</string>
+    <string name="route_variant_marked">Préférer le balisé</string>
+    <string name="route_variant_avoid_roads">Éviter les routes</string>
+    <string name="route_variant_shortest">Plus court</string>
+    <string name="route_create_stats_with_variant">%1$s · itinéraire : %2$s</string>
+    <string name="route_create_hint_variants">Toucher une étiquette pour prendre cet itinéraire. Toute autre action garde le tracé plein.</string>
+    <string name="route_variant_less_road">%1$s km de route en moins</string>
+    <string name="route_variant_more_road">%1$s km de route en plus</string>
+    <string name="route_variant_more_marked">%1$s km de balisé en plus</string>
+    <string name="route_variant_less_marked">%1$s km de balisé en moins</string>
+    <string name="route_variant_via_difficult">par un %1$s</string>
+    <string name="route_difficult_trail">sentier difficile (T%1$d)</string>
+    <string name="route_very_difficult_trail">sentier très difficile (T%1$d)</string>
+    <string name="route_difficult_warning">Tronçon %1$d : %2$s m de %3$s</string>
+    <string name="route_difficult_marker_description">Passage difficile</string>
+    <string name="route_variant_take_description">Prendre l\'itinéraire %1$s</string>
+    <string name="route_variant_option_detail">%1$s · %2$s</string>
+    <string name="route_variant_same_track">même tracé que « %1$s »</string>
+    <string name="route_variant_computing">Calcul en cours</string>
+    <string name="route_variant_unavailable">Indisponible pour ce tronçon</string>
+
+    <!-- Réglages (RIC-23, lot R2 : itinéraires) -->
+    <string name="settings_route_section_title">Création de parcours</string>
+    <string name="settings_route_marked_label">Préférence pour le balisé</string>
+    <string name="settings_route_marked_description">Jusqu\'où l\'itinéraire « Préférer le balisé » s\'écarte du chemin le plus direct pour rester sur un sentier balisé.</string>
+    <string name="settings_route_marked_low">Faible</string>
+    <string name="settings_route_marked_medium">Moyenne</string>
+    <string name="settings_route_marked_high">Forte</string>
+    <string name="settings_route_proposals_label">Itinéraires alternatifs</string>
+    <string name="settings_route_proposals_description">Nombre d\'itinéraires proposés sur la carte en plus de l\'itinéraire par défaut.</string>
+    <string name="settings_route_proposals_few">Peu</string>
+    <string name="settings_route_proposals_normal">Normal</string>
+    <string name="settings_route_proposals_many">Beaucoup</string>
+
+    <!-- Création de parcours (RIC-23, lot R2b : couleurs, avantage et inconvénient) -->
+    <string name="route_variant_less_length">%1$s km de moins</string>
+    <string name="route_variant_more_length">%1$s km de plus</string>
+    <string name="route_variant_less_gain">%1$s m de D+ en moins</string>
+    <string name="route_variant_more_gain">%1$s m de D+ en plus</string>
+    <string name="route_variant_but">mais %1$s</string>
+    <string name="route_variant_gain_and_cost">%1$s, %2$s</string>
+    <plurals name="route_difficult_signal">
+        <item quantity="one">%1$d passage difficile</item>
+        <item quantity="many">%1$d passages difficiles</item>
+        <item quantity="other">%1$d passages difficiles</item>
+    </plurals>
+    <string name="route_details_difficult_title">Passages difficiles</string>
+    <string name="route_help_open">Aide : choisir un itinéraire</string>
+    <string name="route_help_title">Choisir un itinéraire</string>
+    <string name="route_help_disabled">Les itinéraires alternatifs sont désactivés dans les Réglages : appui long sur un tronçon pour changer d\'itinéraire.</string>
+    <string name="route_help_intro">Chaque tronçon suit l\'itinéraire en cours, en trait plein. Les autres itinéraires qui en valent la peine apparaissent estompés :</string>
+    <string name="route_help_labels">Leur étiquette dit en gras ce qu\'on y gagne, puis ce que ça coûte :</string>
+    <string name="route_help_actions">Toucher une étiquette pour prendre cet itinéraire. Appui long sur un tronçon pour revoir les quatre. Une icône d\'alerte signale un passage difficile (T4 et plus).</string>
+    <string name="route_help_settings">Réglages, Création de parcours : itinéraire par défaut, ou aucun itinéraire alternatif.</string>
+    <string name="route_help_dont_show">Ne plus afficher</string>
+
+    <!-- Réglages (RIC-23, lot R2b : itinéraires) -->
+    <string name="settings_route_default_label">Itinéraire par défaut</string>
+    <string name="settings_route_default_description">Celui de chaque nouveau parcours.</string>
+    <string name="settings_route_proposals_none">Aucun</string>
+
+    <!-- Planification (RIC-23, lot R3 : passages difficiles d'un parcours ouvert) -->
+    <string name="planification_difficult_row">km %1$s : %2$s m de %3$s</string>
+
+    <!-- Réglages (RIC-23, avant-sortie) -->
+    <string name="settings_credits_routing_label">Calcul d\'itinéraires</string>
+    <string name="settings_credits_brouter_name">BRouter</string>
 </resources>

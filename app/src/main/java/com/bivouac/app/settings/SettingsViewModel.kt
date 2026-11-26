@@ -21,6 +21,10 @@ import com.bivouac.app.data.photo.PhotoStoragePolicy
 import com.bivouac.app.data.prefs.SettingsPreferences
 import com.bivouac.app.data.prefs.SpeedCalibrationMode
 import com.bivouac.app.data.storage.AppStorageUsageCalculator
+import com.bivouac.app.data.model.RouteVariant
+import com.bivouac.app.route.MarkedLevel
+import com.bivouac.app.route.ProposalLevel
+import com.bivouac.app.route.RouteVariantDefaults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +66,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     val nonFreeFeaturesDisabled: StateFlow<Boolean> = settingsPreferences.nonFreeFeaturesDisabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    // RIC-258 (lot R2) : les deux réglages de la création de parcours. Valeur initiale : le défaut
+    // (RouteVariantDefaults), celui que la préférence rend tant que rien n'est écrit.
+    val routeMarkedLevel: StateFlow<MarkedLevel> = settingsPreferences.routeMarkedLevel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteVariantDefaults.MARKED_LEVEL)
+
+    val routeProposalLevel: StateFlow<ProposalLevel> = settingsPreferences.routeProposalLevel
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteVariantDefaults.PROPOSAL_LEVEL)
+
+    // Lot R2b : « Itinéraire par défaut » des nouveaux brouillons.
+    val routeDefaultVariant: StateFlow<RouteVariant> = settingsPreferences.routeDefaultVariant
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RouteVariantDefaults.DEFAULT_VARIANT)
 
     // RIC-152 : activée par défaut, y compris comme valeur initiale du StateFlow : un faux
     // "désactivé" le temps de la première lecture du DataStore ferait clignoter tout le bandeau
@@ -249,6 +265,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setNonFreeFeaturesDisabled(disabled: Boolean) {
         viewModelScope.launch { settingsPreferences.setNonFreeFeaturesDisabled(disabled) }
+    }
+
+    fun setRouteMarkedLevel(level: MarkedLevel) {
+        viewModelScope.launch { settingsPreferences.setRouteMarkedLevel(level) }
+    }
+
+    fun setRouteDefaultVariant(variant: RouteVariant) {
+        viewModelScope.launch { settingsPreferences.setRouteDefaultVariant(variant) }
+    }
+
+    fun setRouteProposalLevel(level: ProposalLevel) {
+        viewModelScope.launch { settingsPreferences.setRouteProposalLevel(level) }
     }
 
     fun setPhotosEnabled(enabled: Boolean) {
