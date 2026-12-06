@@ -2,10 +2,10 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v40.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v40-1.csv (inventaire de l'agent de pilotage,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
-        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v40.csv
+        python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v40-1.csv
 
     Voir tools/i18n/README.md.
 -->
@@ -876,4 +876,9 @@
     <!-- Réglages (RIC-23, avant-sortie) -->
     <string name="settings_credits_routing_label">Calcul d\'itinéraires</string>
     <string name="settings_credits_brouter_name">BRouter</string>
+
+    <!-- Planification : fichier reçu alors qu'une trace est ouverte (RIC-270) -->
+    <string name="messages_replace_received_dirty_body">La trace ouverte a des modifications non enregistrées. Le fichier reçu s\'ouvrira ensuite.</string>
+    <string name="messages_replace_received_never_saved_body">La trace en cours n\'a jamais été enregistrée : elle sera perdue si elle n\'est pas enregistrée. Le fichier reçu s\'ouvrira ensuite.</string>
+    <string name="messages_cancel_received_file_button">Ne pas ouvrir le fichier</string>
 </resources>

@@ -523,6 +523,8 @@ class GpxImportViewModel internal constructor(
     suspend fun hasRouteAnchors(id: String): Boolean = bankRepository.hasRouteAnchors(id)
 
     fun dismissNameDialog() {
+        // RIC-270 : abandonner le nom d'un « enregistrer puis ouvrir » abandonne le fichier reçu.
+        if (_nameDialogRequest.value?.purpose == NameDialogPurpose.SAVE_THEN_CLOSE) setPendingReceivedFile(null)
         _nameDialogRequest.value = null
     }
 
@@ -557,6 +559,8 @@ class GpxImportViewModel internal constructor(
         }
         val id = saved.getOrElse {
             _writeFailure.value = WriteFailure.of(it)
+            // RIC-270 : la trace reste ouverte, le fichier reçu qui attendait sa fermeture est oublié.
+            if (thenClose) setPendingReceivedFile(null)
             return
         }
         _currentBankedId.value = id
@@ -740,6 +744,9 @@ class GpxImportViewModel internal constructor(
         // confirmation, elle doit donc être abandonnée aussi, pas rejouée en douce. C'est ce que
         // dit le bouton « Annuler la duplication » de RIC-121.
         setPendingDuplicate(null)
+        // RIC-270 : même règle pour un fichier reçu d'une autre app : « Ne pas ouvrir le fichier »
+        // l'oublie, il n'est jamais rejoué plus tard.
+        setPendingReceivedFile(null)
     }
 
     fun discardAndClose() {
@@ -773,6 +780,12 @@ class GpxImportViewModel internal constructor(
         val pending = pendingDuplicateLoad
         setPendingDuplicate(null)
         pending?.let { loadDuplicate(it) }
+        // RIC-270 : idem pour le fichier reçu d'une autre app (openReceivedFile) : import normal,
+        // origine IMPORTED_FILE. Les deux attentes ne coexistent pas (openReceivedFile refuse quand
+        // un dialogue est déjà ouvert), l'ordre n'a donc pas d'importance.
+        val received = pendingReceivedFile
+        setPendingReceivedFile(null)
+        received?.let { importGpx(it.resolver, it.uri) }
     }
 
     // --- RIC-40 : dupliquer une trace du Journal vers la Planification ---
@@ -865,6 +878,66 @@ class GpxImportViewModel internal constructor(
             }
         }
         _nameDialogRequest.value = NameDialogRequest(plan.suggestedName, NameDialogPurpose.DUPLICATE)
+    }
+
+    // --- RIC-270 : fichier GPX reçu d'une autre app alors qu'une trace est ouverte ---
+
+    private data class ReceivedFile(val resolver: ContentResolver, val uri: Uri)
+
+    private var pendingReceivedFile: ReceivedFile? = null
+
+    private val _hasPendingReceivedFile = MutableStateFlow(false)
+
+    /**
+     * Un fichier reçu attend la décision du dialogue de fermeture : l'écran en tire les textes
+     * « Remplacer la trace en cours ? » propres au fichier reçu. Écrit exclusivement par
+     * [setPendingReceivedFile], comme [pendingDuplicateName].
+     */
+    val hasPendingReceivedFile: StateFlow<Boolean> = _hasPendingReceivedFile.asStateFlow()
+
+    private fun setPendingReceivedFile(file: ReceivedFile?) {
+        pendingReceivedFile = file
+        _hasPendingReceivedFile.value = file != null
+    }
+
+    /**
+     * Prend en charge un fichier GPX reçu d'une autre app (boîte aux lettres de MainActivity),
+     * toujours consommé par l'appelant : rien n'est différé.
+     *
+     * - rien d'ouvert (Idle ou Error) : import direct ([importGpx], origine IMPORTED_FILE) ;
+     * - trace ouverte sans rien à enregistrer : fermée comme par une fermeture manuelle, puis le
+     *   fichier s'importe à sa place ([performClose]) ;
+     * - trace ouverte modifiée ou jamais enregistrée : même confirmation que la duplication d'une
+     *   sortie du Journal ; [saveAndClose] ou [discardAndClose] importent ensuite le fichier,
+     *   [dismissCloseConfirmation] l'oublie ;
+     * - chargement en cours, opération longue en vol (verrou [ExclusiveOperations]) ou dialogue déjà
+     *   ouvert (confirmation de fermeture, nom, suppression) : rien ne change à l'écran, le fichier
+     *   est refusé avec le message « Impossible pour l'instant » existant (popup [bankOpenError]).
+     *   Une estimation d'altitude ou une revectorisation en cours n'est pas un refus : la
+     *   fermeture les annule, comme pour une fermeture manuelle.
+     */
+    fun openReceivedFile(resolver: ContentResolver, uri: Uri) {
+        val state = _uiState.value
+        val busy = state is GpxImportUiState.Loading ||
+            ExclusiveOperations.current.value != null ||
+            _closeConfirmationReason.value != null ||
+            _nameDialogRequest.value != null ||
+            _deleteTarget.value != null
+        if (busy) {
+            _bankOpenError.value = exclusiveOperationRefusalMessage()
+            return
+        }
+        if (state !is GpxImportUiState.Loaded) {
+            importGpx(resolver, uri)
+            return
+        }
+        setPendingReceivedFile(ReceivedFile(resolver, uri))
+        val reason = closeConfirmationReasonForCurrentTrack()
+        if (reason == null) {
+            performClose()
+        } else {
+            _closeConfirmationReason.value = reason
+        }
     }
 
     // --- Import / restauration ---

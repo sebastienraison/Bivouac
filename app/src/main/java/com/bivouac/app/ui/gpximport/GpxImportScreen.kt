@@ -214,8 +214,10 @@ internal fun nameDialogTitleRes(purpose: NameDialogPurpose): Int = when (purpose
 
 /**
  * RIC-270 : décision d'ouverture à l'arrivée dans la Planification, extraite pour être testable.
- * Rien ne se passe tant qu'un choix d'univers, une demande en attente ou un état non Idle gêne ;
- * sinon le fichier reçu est importé puis consommé, ou la session enregistrée est restaurée.
+ * Rien ne se passe tant qu'un choix d'univers ou une demande en attente gêne. Un fichier reçu est
+ * alors confié à [onReceived] (qui décide selon l'état : import direct, confirmation, refus) quel
+ * que soit l'état de l'écran, puis la boîte aux lettres est toujours vidée ([onConsumed]) : aucun
+ * import différé. Sans fichier reçu, la session enregistrée est restaurée si l'écran est vide.
  */
 @Composable
 internal fun IncomingGpxEffect(
@@ -223,19 +225,117 @@ internal fun IncomingGpxEffect(
     hasPendingExternalChoice: Boolean,
     otherPendingRequest: Boolean,
     isIdle: () -> Boolean,
-    onImport: (Uri) -> Unit,
+    onReceived: (Uri) -> Unit,
     onRestore: () -> Unit,
     onConsumed: () -> Unit,
 ) {
     LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
-        if (isIdle() && !otherPendingRequest && !hasPendingExternalChoice) {
-            if (incomingGpxUri != null) {
-                onImport(incomingGpxUri)
-                onConsumed()
-            } else {
-                onRestore()
-            }
+        if (otherPendingRequest || hasPendingExternalChoice) return@LaunchedEffect
+        if (incomingGpxUri != null) {
+            onReceived(incomingGpxUri)
+            onConsumed()
+        } else if (isIdle()) {
+            onRestore()
         }
+    }
+}
+
+/**
+ * Dialogue de confirmation de fermeture de la trace ouverte (RIC-27), extrait de [GpxImportScreen]
+ * pour être testable sous Robolectric. [duplicateSourceName] non nul (RIC-121) ou
+ * [hasPendingReceivedFile] (RIC-270) : le dialogue parle d'un remplacement et non d'une simple
+ * fermeture.
+ */
+@Composable
+internal fun CloseConfirmationDialog(
+    reason: CloseConfirmationReason,
+    duplicateSourceName: String?,
+    hasPendingReceivedFile: Boolean,
+    onSave: () -> Unit,
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // RIC-121 : deux dialogues, un seul état. Le blocage est le même (une trace ouverte qu'on
+    // ne peut pas lâcher en silence), mais ce qui l'a déclenché change complètement ce que
+    // l'utilisateur doit décider : fermer, ou remplacer par la copie d'une sortie du Journal
+    // qui attend derrière (RIC-40). Le dialogue générique disait « Annuler » pour une action
+    // qui abandonne toute la duplication : c'est ce contresens que ce cas dédié ferme.
+    // RIC-270 : un fichier reçu d'une autre app qui attend derrière raconte le même remplacement,
+    // avec ses propres textes (corps, et « Ne pas ouvrir le fichier » au lieu de « Annuler la
+    // duplication »). Les textes de la duplication ne changent pas.
+    if (duplicateSourceName != null || hasPendingReceivedFile) {
+        val message = if (duplicateSourceName != null) {
+            stringResource(
+                when (reason) {
+                    CloseConfirmationReason.DIRTY -> R.string.messages_replace_dirty_body
+                    CloseConfirmationReason.NEVER_SAVED -> R.string.messages_replace_never_saved_body
+                },
+                duplicateSourceName,
+            )
+        } else {
+            stringResource(
+                when (reason) {
+                    CloseConfirmationReason.DIRTY -> R.string.messages_replace_received_dirty_body
+                    CloseConfirmationReason.NEVER_SAVED -> R.string.messages_replace_received_never_saved_body
+                },
+            )
+        }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.messages_replace_current_track_title)) },
+            text = { Text(message) },
+            // Les trois issues empilées et non alignées sur une ligne : Material prescrit
+            // l'empilement dès que les libellés ne tiennent pas côte à côte, et « Enregistrer
+            // puis ouvrir » + « Ne pas enregistrer » + « Annuler la duplication » débordent
+            // largement la largeur d'un dialogue sur un téléphone. Tout est dans le slot
+            // confirmButton, seul moyen de garder les trois dans le même empilement.
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onSave) {
+                        Text(stringResource(R.string.messages_save_then_open_button))
+                    }
+                    TextButton(onClick = onDiscard) {
+                        Text(stringResource(R.string.journal_msg_discard_button), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            stringResource(
+                                if (duplicateSourceName != null) {
+                                    R.string.messages_cancel_duplicate_button
+                                } else {
+                                    R.string.messages_cancel_received_file_button
+                                },
+                            ),
+                        )
+                    }
+                }
+            },
+        )
+    } else {
+        val (titleRes, messageRes) = when (reason) {
+            CloseConfirmationReason.DIRTY ->
+                R.string.messages_dirty_title to R.string.messages_dirty_body
+            CloseConfirmationReason.NEVER_SAVED ->
+                R.string.messages_never_saved_title to R.string.messages_never_saved_body
+        }
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(titleRes)) },
+            text = { Text(stringResource(messageRes)) },
+            confirmButton = {
+                TextButton(onClick = onSave) { Text(stringResource(R.string.common_save_button)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel_button))
+                    }
+                    TextButton(onClick = onDiscard) {
+                        Text(stringResource(R.string.journal_msg_discard_button), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -291,6 +391,7 @@ fun GpxImportScreen(
     val nameDialogRequest by viewModel.nameDialogRequest.collectAsStateWithLifecycle()
     val closeConfirmationReason by viewModel.closeConfirmationReason.collectAsStateWithLifecycle()
     val pendingDuplicateName by viewModel.pendingDuplicateName.collectAsStateWithLifecycle()
+    val hasPendingReceivedFile by viewModel.hasPendingReceivedFile.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val bankOpenError by viewModel.bankOpenError.collectAsStateWithLifecycle()
     val writeFailure by viewModel.writeFailure.collectAsStateWithLifecycle()
@@ -392,7 +493,8 @@ fun GpxImportScreen(
     // session enregistrée ; sans fichier, on restaure la trace de la session précédente pour qu'un
     // redémarrage ne la perde pas.
     //
-    // RIC-270 : le fichier reçu est consommé dès l'import lancé (onIncomingGpxConsumed vide la boîte
+    // RIC-270 : le fichier reçu est confié au ViewModel (openReceivedFile : import direct, ou
+    // confirmation de fermeture si une trace est ouverte) puis consommé (onIncomingGpxConsumed vide la boîte
     // aux lettres de MainActivity). Sans cela, un geste retour qui dépile la Planification détruit
     // son ViewModel, et le retour suivant (ViewModel neuf, Idle) réimportait le fichier d'origine
     // par-dessus la session (altitudes estimées et bivouacs perdus). Désormais c'est la session
@@ -408,7 +510,7 @@ fun GpxImportScreen(
         // Lu en direct (pas via uiState collecté) : après importGpx, l'état Loading est posé
         // synchroniquement, et la relance de l'effet due à la consommation ne doit pas lire un Idle périmé.
         isIdle = { viewModel.uiState.value is GpxImportUiState.Idle },
-        onImport = { viewModel.importGpx(context.contentResolver, it) },
+        onReceived = { viewModel.openReceivedFile(context.contentResolver, it) },
         onRestore = { viewModel.restoreLastTrack() },
         onConsumed = onIncomingGpxConsumed,
     )
@@ -690,69 +792,14 @@ fun GpxImportScreen(
     }
 
     closeConfirmationReason?.let { reason ->
-        // RIC-121 : deux dialogues, un seul état. Le blocage est le même (une trace ouverte qu'on
-        // ne peut pas lâcher en silence), mais ce qui l'a déclenché change complètement ce que
-        // l'utilisateur doit décider : fermer, ou remplacer par la copie d'une sortie du Journal
-        // qui attend derrière (RIC-40). Le dialogue générique disait « Annuler » pour une action
-        // qui abandonne toute la duplication : c'est ce contresens que ce cas dédié ferme.
-        val duplicateSourceName = pendingDuplicateName
-        if (duplicateSourceName != null) {
-            val message = stringResource(
-                when (reason) {
-                    CloseConfirmationReason.DIRTY -> R.string.messages_replace_dirty_body
-                    CloseConfirmationReason.NEVER_SAVED -> R.string.messages_replace_never_saved_body
-                },
-                duplicateSourceName,
-            )
-            AlertDialog(
-                onDismissRequest = viewModel::dismissCloseConfirmation,
-                title = { Text(stringResource(R.string.messages_replace_current_track_title)) },
-                text = { Text(message) },
-                // Les trois issues empilées et non alignées sur une ligne : Material prescrit
-                // l'empilement dès que les libellés ne tiennent pas côte à côte, et « Enregistrer
-                // puis ouvrir » + « Ne pas enregistrer » + « Annuler la duplication » débordent
-                // largement la largeur d'un dialogue sur un téléphone. Tout est dans le slot
-                // confirmButton, seul moyen de garder les trois dans le même empilement.
-                confirmButton = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(onClick = viewModel::saveAndClose) {
-                            Text(stringResource(R.string.messages_save_then_open_button))
-                        }
-                        TextButton(onClick = viewModel::discardAndClose) {
-                            Text(stringResource(R.string.journal_msg_discard_button), color = MaterialTheme.colorScheme.error)
-                        }
-                        TextButton(onClick = viewModel::dismissCloseConfirmation) {
-                            Text(stringResource(R.string.messages_cancel_duplicate_button))
-                        }
-                    }
-                },
-            )
-        } else {
-            val (titleRes, messageRes) = when (reason) {
-                CloseConfirmationReason.DIRTY ->
-                    R.string.messages_dirty_title to R.string.messages_dirty_body
-                CloseConfirmationReason.NEVER_SAVED ->
-                    R.string.messages_never_saved_title to R.string.messages_never_saved_body
-            }
-            AlertDialog(
-                onDismissRequest = viewModel::dismissCloseConfirmation,
-                title = { Text(stringResource(titleRes)) },
-                text = { Text(stringResource(messageRes)) },
-                confirmButton = {
-                    TextButton(onClick = viewModel::saveAndClose) { Text(stringResource(R.string.common_save_button)) }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = viewModel::dismissCloseConfirmation) {
-                            Text(stringResource(R.string.common_cancel_button))
-                        }
-                        TextButton(onClick = viewModel::discardAndClose) {
-                            Text(stringResource(R.string.journal_msg_discard_button), color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                },
-            )
-        }
+        CloseConfirmationDialog(
+            reason = reason,
+            duplicateSourceName = pendingDuplicateName,
+            hasPendingReceivedFile = hasPendingReceivedFile,
+            onSave = viewModel::saveAndClose,
+            onDiscard = viewModel::discardAndClose,
+            onDismiss = viewModel::dismissCloseConfirmation,
+        )
     }
 
     nameDialogRequest?.let { request ->

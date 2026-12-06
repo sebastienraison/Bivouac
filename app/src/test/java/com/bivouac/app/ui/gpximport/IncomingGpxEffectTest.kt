@@ -45,7 +45,7 @@ class IncomingGpxEffectTest {
                 hasPendingExternalChoice = false,
                 otherPendingRequest = false,
                 isIdle = { vm.idle },
-                onImport = { vm.idle = false; vm.imported += it },
+                onReceived = { vm.idle = false; vm.imported += it },
                 onRestore = { vm.idle = false; vm.restores++ },
                 onConsumed = { mailbox = null },
             )
@@ -91,5 +91,31 @@ class IncomingGpxEffectTest {
         rule.waitForIdle()
 
         assertEquals(listOf(fileUri), viewModels[2].imported)
+    }
+
+    /** RIC-270 (suite) : trace ouverte (non Idle) : le fichier reçu ne reste pas en boîte aux lettres. */
+    @Test
+    fun theMailboxIsEmptiedEvenWhenATrackIsAlreadyOpen() {
+        mailbox = fileUri
+        rule.setContent {
+            key(screenKey) {
+                val vm = remember { FakeViewModel().also { it.idle = false; viewModels += it } }
+                IncomingGpxEffect(
+                    incomingGpxUri = mailbox,
+                    hasPendingExternalChoice = false,
+                    otherPendingRequest = false,
+                    isIdle = { vm.idle },
+                    onReceived = { vm.imported += it },
+                    onRestore = { vm.restores++ },
+                    onConsumed = { mailbox = null },
+                )
+            }
+        }
+        rule.waitForIdle()
+
+        assertNull("la boîte aux lettres doit être vidée", mailbox)
+        // Le ViewModel décide (confirmation de fermeture) : il reçoit le fichier même non Idle.
+        assertEquals(listOf(fileUri), viewModels.single().imported)
+        assertEquals(0, viewModels.single().restores)
     }
 }
