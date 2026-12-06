@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -128,6 +129,55 @@ class GpxImportDuplicateConfirmationTest {
         )
     }
 
+    /**
+     * RIC-271 : abandonner le nom demandé par « Enregistrer puis ouvrir » laisse la trace ouverte :
+     * la duplication qui attendait cette fermeture est abandonnée, pas rejouée à la fermeture suivante.
+     */
+    @Test
+    fun cancellingTheNameDialogOfSaveThenOpenDropsThePendingDuplicate() {
+        viewModel.importGpx(application.contentResolver, registerGpx("anonyme", name = ""))
+        idle()
+        viewModel.openDuplicateFromLoggedTrack(duplicateTrack(), emptyList(), "Copie de Boucle du Canigou", "Boucle du Canigou")
+        viewModel.saveAndClose()
+        assertEquals(NameDialogPurpose.SAVE_THEN_CLOSE, viewModel.nameDialogRequest.value?.purpose)
+
+        viewModel.dismissNameDialog()
+        idle()
+
+        assertNull(viewModel.pendingDuplicateName.value)
+        assertTrue("la trace reste ouverte", viewModel.uiState.value is GpxImportUiState.Loaded)
+
+        // Une fermeture manuelle ultérieure ne rejoue pas la copie abandonnée.
+        viewModel.requestClose()
+        viewModel.discardAndClose()
+        idle()
+        assertTrue(viewModel.uiState.value is GpxImportUiState.Idle)
+    }
+
+    /** RIC-271 : même règle quand l'écriture de « Enregistrer puis ouvrir » échoue. */
+    @Test
+    fun aFailedSaveThenOpenDropsThePendingDuplicate() {
+        openTrackNeverSaved()
+        viewModel.openDuplicateFromLoggedTrack(duplicateTrack(), emptyList(), "Copie de Boucle du Canigou", "Boucle du Canigou")
+        // Le répertoire de la banque devient un fichier : toute écriture échoue.
+        val dir = PlanificationGpxStore.dir(application)
+        dir.deleteRecursively()
+        dir.writeText("pas un répertoire")
+
+        viewModel.saveAndClose()
+        waitUntil { viewModel.writeFailure.value != null }
+
+        assertNotNull(viewModel.writeFailure.value)
+        assertNull(viewModel.pendingDuplicateName.value)
+        assertEquals("Trace test solo", (viewModel.uiState.value as GpxImportUiState.Loaded).track.name)
+
+        // La fermeture manuelle qui suit ne charge pas la copie abandonnée.
+        viewModel.requestClose()
+        viewModel.discardAndClose()
+        idle()
+        assertTrue(viewModel.uiState.value is GpxImportUiState.Idle)
+    }
+
     // --- Mise en place -------------------------------------------------------------------------
 
     /** Une trace importée mais jamais banquée : le cas [CloseConfirmationReason.NEVER_SAVED]. */
@@ -146,15 +196,25 @@ class GpxImportDuplicateConfirmationTest {
         ),
     )
 
-    private fun registerGpx(seed: String): Uri {
+    private fun registerGpx(seed: String, name: String = "Trace test $seed"): Uri {
         val uri = Uri.parse("content://test/gpx-$seed")
         val points = listOf(
             TrackPoint(45.0, 6.0, 1000.0, Instant.parse("2026-06-12T08:00:00Z")),
             TrackPoint(45.01, 6.01, 1100.0, Instant.parse("2026-06-12T08:30:00Z")),
         )
-        val bytes = GpxWriter.write(points, "Trace test $seed").toByteArray(StandardCharsets.UTF_8)
+        val bytes = GpxWriter.write(points, name).toByteArray(StandardCharsets.UTF_8)
         shadowOf(application.contentResolver).registerInputStreamSupplier(uri) { ByteArrayInputStream(bytes) }
         return uri
+    }
+
+    private fun waitUntil(timeoutMillis: Long = 10_000, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(5)
+        }
+        fail("la condition n'a jamais été remplie")
     }
 
     // Même attente que GpxImportExclusionTest : le verrou d'import n'est relâché qu'après une
