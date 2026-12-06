@@ -255,6 +255,7 @@ private fun BivouacApp(modifier: Modifier = Modifier, incomingGpxBatch: Incoming
                 modifier = Modifier.fillMaxSize(),
                 incomingGpxUri = incomingPlanificationUri,
                 hasPendingExternalChoice = universeChoicePending != null,
+                onIncomingGpxConsumed = { incomingPlanificationUri = null },
                 currentSection = AppSection.PLANIFICATION,
                 onSectionSelected = ::onSectionSelected,
                 pendingDuplicate = pendingDuplicate,

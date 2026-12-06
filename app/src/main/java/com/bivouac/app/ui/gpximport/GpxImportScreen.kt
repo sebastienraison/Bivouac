@@ -212,6 +212,33 @@ internal fun nameDialogTitleRes(purpose: NameDialogPurpose): Int = when (purpose
         R.string.messages_name_dialog_title
 }
 
+/**
+ * RIC-270 : décision d'ouverture à l'arrivée dans la Planification, extraite pour être testable.
+ * Rien ne se passe tant qu'un choix d'univers, une demande en attente ou un état non Idle gêne ;
+ * sinon le fichier reçu est importé puis consommé, ou la session enregistrée est restaurée.
+ */
+@Composable
+internal fun IncomingGpxEffect(
+    incomingGpxUri: Uri?,
+    hasPendingExternalChoice: Boolean,
+    otherPendingRequest: Boolean,
+    isIdle: () -> Boolean,
+    onImport: (Uri) -> Unit,
+    onRestore: () -> Unit,
+    onConsumed: () -> Unit,
+) {
+    LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
+        if (isIdle() && !otherPendingRequest && !hasPendingExternalChoice) {
+            if (incomingGpxUri != null) {
+                onImport(incomingGpxUri)
+                onConsumed()
+            } else {
+                onRestore()
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GpxImportScreen(
@@ -221,6 +248,8 @@ fun GpxImportScreen(
     // par MainActivity) : le repli « restaurer la dernière trace » doit patienter jusque-là, sans
     // quoi il se déclenche avant que incomingGpxUri n'ait eu la chance d'être renseigné.
     hasPendingExternalChoice: Boolean = false,
+    // RIC-270 : appelé dès que incomingGpxUri a été importé ; la boîte aux lettres se vide.
+    onIncomingGpxConsumed: () -> Unit = {},
     currentSection: AppSection,
     onSectionSelected: (AppSection) -> Unit,
     // RIC-40 : posé par « Dupliquer vers la planification » côté Journal, consommé une seule fois
@@ -358,24 +387,31 @@ fun GpxImportScreen(
         onPendingEditedRouteConsumed()
     }
 
-    // A rotation destroys and recreates the Activity, so onCreate re-evaluates the incoming
-    // intent's URI and this effect fires again with the same (non-null) value: only guarding on
-    // Idle stops that replay from re-importing (and wiping bivouac points) on every rotation. An
-    // explicit incoming GPX (opened from another app) always wins over whatever was saved from
-    // the previous session; otherwise, restore that previous trace so a restart doesn't lose it.
+    // Une rotation détruit et recrée l'Activity, mais le ViewModel survit : l'état n'est plus Idle,
+    // l'effet ne réimporte donc rien. Un fichier reçu d'une autre app (incomingGpxUri) l'emporte sur la
+    // session enregistrée ; sans fichier, on restaure la trace de la session précédente pour qu'un
+    // redémarrage ne la perde pas.
+    //
+    // RIC-270 : le fichier reçu est consommé dès l'import lancé (onIncomingGpxConsumed vide la boîte
+    // aux lettres de MainActivity). Sans cela, un geste retour qui dépile la Planification détruit
+    // son ViewModel, et le retour suivant (ViewModel neuf, Idle) réimportait le fichier d'origine
+    // par-dessus la session (altitudes estimées et bivouacs perdus). Désormais c'est la session
+    // enregistrée qui est restaurée.
     //
     // Une duplication en attente (RIC-40) court-circuite les deux : arriver ici avec une trace du
     // Journal à dupliquer est un choix explicite, il ne doit pas se faire écraser par la trace de
     // la session précédente que l'effet ci-dessus restaurerait en parallèle.
-    LaunchedEffect(incomingGpxUri, hasPendingExternalChoice) {
-        if (uiState is GpxImportUiState.Idle && pendingDuplicate == null && pendingCreatedRoute == null && pendingEditedRoute == null && !hasPendingExternalChoice) {
-            if (incomingGpxUri != null) {
-                viewModel.importGpx(context.contentResolver, incomingGpxUri)
-            } else {
-                viewModel.restoreLastTrack()
-            }
-        }
-    }
+    IncomingGpxEffect(
+        incomingGpxUri = incomingGpxUri,
+        hasPendingExternalChoice = hasPendingExternalChoice,
+        otherPendingRequest = pendingDuplicate != null || pendingCreatedRoute != null || pendingEditedRoute != null,
+        // Lu en direct (pas via uiState collecté) : après importGpx, l'état Loading est posé
+        // synchroniquement, et la relance de l'effet due à la consommation ne doit pas lire un Idle périmé.
+        isIdle = { viewModel.uiState.value is GpxImportUiState.Idle },
+        onImport = { viewModel.importGpx(context.contentResolver, it) },
+        onRestore = { viewModel.restoreLastTrack() },
+        onConsumed = onIncomingGpxConsumed,
+    )
 
     val pickGpxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.importGpx(context.contentResolver, it) }
