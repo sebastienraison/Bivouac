@@ -523,8 +523,12 @@ class GpxImportViewModel internal constructor(
     suspend fun hasRouteAnchors(id: String): Boolean = bankRepository.hasRouteAnchors(id)
 
     fun dismissNameDialog() {
-        // RIC-270 : abandonner le nom d'un « enregistrer puis ouvrir » abandonne le fichier reçu.
-        if (_nameDialogRequest.value?.purpose == NameDialogPurpose.SAVE_THEN_CLOSE) setPendingReceivedFile(null)
+        // RIC-270 / RIC-271 : abandonner le nom d'un « enregistrer puis ouvrir » abandonne ce qui
+        // attendait la fermeture : le fichier reçu, ou la duplication d'une sortie du Journal.
+        if (_nameDialogRequest.value?.purpose == NameDialogPurpose.SAVE_THEN_CLOSE) {
+            setPendingReceivedFile(null)
+            setPendingDuplicate(null)
+        }
         _nameDialogRequest.value = null
     }
 
@@ -559,8 +563,12 @@ class GpxImportViewModel internal constructor(
         }
         val id = saved.getOrElse {
             _writeFailure.value = WriteFailure.of(it)
-            // RIC-270 : la trace reste ouverte, le fichier reçu qui attendait sa fermeture est oublié.
-            if (thenClose) setPendingReceivedFile(null)
+            // RIC-270 / RIC-271 : la trace reste ouverte, le fichier reçu ou la duplication qui
+            // attendait sa fermeture est oublié.
+            if (thenClose) {
+                setPendingReceivedFile(null)
+                setPendingDuplicate(null)
+            }
             return
         }
         _currentBankedId.value = id
