@@ -45,7 +45,7 @@ val esriApiKey: String = localProperties.getProperty("esri.apiKey", "")
 //
 // Chemin du keystore : clé "signing.storeFile" dans local.properties, même mécanique que
 // esri.apiKey juste au-dessus (jamais commité, lu localement). Valeur par défaut alignée sur
-// l'emplacement réel du fichier de Seb (~/cles-signature/bivouac-release.p12) : avec la variable
+// l'emplacement réel du fichier de clé (~/cles-signature/bivouac-release.p12) : avec la variable
 // d'environnement seule, aucune ligne à ajouter à local.properties pour publier. Le chemin n'est
 // pas un secret (c'est un EMPLACEMENT, pas une clé), donc local.properties -- déjà le mécanisme du
 // dépôt pour un réglage local non commité -- convient, contrairement au mot de passe ci-dessous.
@@ -62,7 +62,7 @@ val releaseSigningStoreFile: File = File(
 // fichier -- local.properties vit en clair sur le disque et pourrait finir dans une sauvegarde ou
 // une synchro par erreur ; une variable d'environnement ne survit qu'au shell qui la pose, à
 // renseigner depuis le gestionnaire de mots de passe au moment de publier. Un seul mot de passe
-// pour le store et la clé (choix de Seb à la génération du keystore), donc une seule variable.
+// pour le store et la clé (fixé à la génération du keystore), donc une seule variable.
 val releaseSigningPassword: String? = System.getenv("BIVOUAC_SIGNING_PASSWORD")
 
 // Disponibilité de la signature release, évaluée UNE FOIS ici. File.isFile() et System.getenv()
@@ -136,10 +136,10 @@ android {
         minSdk = 26
         // RIC-116 : 37 (Android 17), directement, sans étape par 36. Monter targetSdk revient à
         // opter dans les changements de comportement d'une version d'Android, donc à s'engager sur
-        // une recette ; le raisonnement porte ici sur le calendrier autant que sur le code.
+        // une validation ; le raisonnement porte ici sur le calendrier autant que sur le code.
         //
         // Pourquoi pas 36 : Google Play exige déjà targetSdk 36 depuis le 31/08/2026, et exigera
-        // 37 en août 2027. S'arrêter à 36 achèterait donc onze mois au prix d'une seconde recette
+        // 37 en août 2027. S'arrêter à 36 achèterait donc onze mois au prix d'une seconde validation
         // complète l'an prochain. Or les changements de comportement d'Android 17 confrontés à ce
         // code donnent un delta NUL au-delà de la ligne ci-dessous : limite mémoire des RemoteViews
         // (aucun widget), MessageQueue sans verrou et champs static final scellés (aucune
@@ -174,7 +174,7 @@ android {
         // LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS dès l'API 30 (vérifié dans le bytecode
         // d'androidx.activity 1.9.2, EdgeToEdgeApi30).
         //
-        // Ce qui reste est une recette VISUELLE, sans correctif à écrire. Ce qu'un appareil
+        // Ce qui reste est une validation VISUELLE, sans correctif à écrire. Ce qu'un appareil
         // Android 16 suffit à montrer : lisibilité des icônes système au-dessus d'une carte plein
         // cadre (setStatusBarColor/setNavigationBarColor sont sans effet depuis 15, donc plus de
         // voile derrière les barres) ; hauteur de repli des deux tiroirs Journal et Import GPX, en
@@ -223,15 +223,15 @@ android {
             // RIC-201 : qui signe quoi, et pourquoi. Ancien état (périmé) : "F-Droid compile et
             // signe lui-même le binaire depuis les sources, la signature de ce buildType n'a
             // aucune incidence sur ce qui est réellement distribué". C'était vrai tant que F-Droid
-            // republiait sa PROPRE signature. Désormais F-Droid republie l'APK signé par Seb : il
+            // republiait sa PROPRE signature. Désormais F-Droid republie l'APK signé par le mainteneur : il
             // le reconstruit depuis les sources (build reproductible, RIC-201 précédent), vérifie
-            // qu'il correspond octet pour octet à l'APK que Seb a publié et signé, puis distribue
+            // qu'il correspond octet pour octet à l'APK que le mainteneur a publié et signé, puis distribue
             // CET APK -- pas le sien (mécanique "developer signed binaries" du dépôt F-Droid :
             // champs Binaries + AllowedAPKSigningKeys de la recette,
             // https://f-droid.org/docs/Reproducible_Builds/, lu le 22/09/2026). La signature de ce
             // buildType a donc désormais une incidence directe et publique.
             //
-            // Qui : uniquement Seb, avec sa propre clé (bivouac-release.p12, alias "bivouac",
+            // Qui : uniquement le mainteneur, avec sa propre clé (bivouac-release.p12, alias "bivouac",
             // empreinte SHA-256 7F:EA:90:2A:AC:6F:8C:F4:9A:5B:7B:0E:F8:60:27:3D:9B:37:F5:32:7C:04:
             // 9E:4A:C7:29:58:9E:CC:6F:E3:C2). Jamais commitée, jamais dans ce dépôt : voir la
             // résolution en tête de fichier (releaseSigningStoreFile / releaseSigningPassword).
@@ -257,7 +257,7 @@ android {
             // AllowedAPKSigningKeys -- mais autant que l'échec soit visible ICI, au moment de la
             // construction, plutôt que découvert plus tard côté F-Droid.
             //
-            // Conséquence pour Seb : un APK release signé par cette clé ne s'installe plus
+            // Conséquence : un APK release signé par cette clé ne s'installe plus
             // PAR-DESSUS un app-debug.apk déjà installé (signatures différentes, `adb install -r`
             // échouerait avec INSTALL_FAILED_UPDATE_INCOMPATIBLE) -- désinstaller d'abord.
             // Impossible aussi de garder les deux côte à côte : applicationId identique. Pour
@@ -316,7 +316,7 @@ android {
     // RIC-187 (lot 0 du chantier i18n RIC-24) : deux contentDescription de l'inventaire
     // (planification_bivouac_count_description, journal_list_bivouac_nights_description) sont
     // volontairement des <plurals> sans aucun chiffre dans le texte -- le compte est affiche a cote
-    // par un Text separe, pas concatene dans la description elle-meme (note pilotage). Lint le
+    // par un Text separe, pas concatene dans la description elle-meme. Lint le
     // signale en erreur (ImpliedQuantity) parce qu'en francais la categorie CLDR "one" couvre aussi
     // bien 0 que 1 : une vraie mise en garde en general, mais un faux positif pour ces deux cles
     // precises, dont le texte ne pretend justement pas porter le nombre. Passe en avertissement
@@ -331,7 +331,7 @@ android {
         warning += "ImpliedQuantity"
         // RIC-187 (lot 0 i18n) : garde-fou du chantier RIC-24 -- une ressource ajoutee dans
         // values/strings.xml (anglais, langue par defaut) sans son equivalent dans
-        // values-fr/strings.xml casserait le francais, la locale de Seb et donc celle testee en
+        // values-fr/strings.xml casserait le francais, la locale principale et donc celle testee en
         // premier. MissingTranslation est desactive par defaut dans le gabarit Android Studio ;
         // remonte ici en erreur bloquante des le lot 0, avant qu'aucun ecran ne consomme encore
         // ces ressources (lots 1 a 4).
@@ -374,7 +374,7 @@ android {
         // RIC-43 : les suites instrumentées (migrations Room, sauvegarde/restauration) passent par
         // un émulateur jetable provisionné par le build, jamais par un appareil branché.
         // `connectedAndroidTest` désinstalle l'app à la fin de son exécution et effacerait les
-        // données réelles du téléphone de recette : la tâche à lancer est
+        // données réelles du téléphone de test : la tâche à lancer est
         // `pixel6Api37DebugAndroidTest`, qui crée l'AVD, l'exécute et le jette.
         //
         // Images « aosp » (sans les services Google) quand elles existent : rien ici n'en dépend,
@@ -522,7 +522,7 @@ androidComponents {
         // signature : la tâche de finalisation du bundle lit le MÊME signingConfig que l'APK (la
         // variante release, posé plus haut), donc la même clé et le même mot de passe unique
         // (BIVOUAC_SIGNING_PASSWORD) signent les deux sorties d'un seul `./gradlew assembleRelease
-        // bundleRelease`. Décision de Seb : cette clé sert à la fois de clé de signature et de clé
+        // bundleRelease`. Cette clé sert à la fois de clé de signature et de clé
         // d'envoi sur Play. Sans signature disponible, le bundle sort non signé (jarsigner ne
         // trouve aucun manifeste dans l'.aab) : inutilisable pour l'envoi sur Play, mais rien dans son
         // nom ne le dit, d'où l'avertissement RIC-201 émis en tête de fichier.

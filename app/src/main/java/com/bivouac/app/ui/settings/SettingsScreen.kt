@@ -711,7 +711,7 @@ private fun SpeedCalibrationSection(
     // Auto (whole Journal) and Sélection (a subset of it) both need at least
     // MIN_TRACKS_FOR_CALIBRATION hikes to ever compute more than the default: gated on the
     // Journal's total rather than on Sélection's own confirmed count, since that's the real
-    // ceiling either mode can reach (BIV-16 recette). Whichever mode is already active stays
+    // ceiling either mode can reach (BIV-16). Whichever mode is already active stays
     // reachable even if the Journal has since shrunk below that floor; see the note below.
     val calibrationModesUsable = journalTrackCount >= SpeedCalibrationCalculator.MIN_TRACKS_FOR_CALIBRATION
     SettingsSection(label = stringResource(R.string.settings_speed_calibration_section_title)) {
@@ -1316,8 +1316,8 @@ private fun JournalPhotosSection(
             // pas en permanence. Deux raisons : une action qui ne pourrait que répondre « zéro
             // trouvée » est du bruit dans un écran de réglages, et le nombre est ce qui donne une
             // raison de cliquer, exactement comme la volumétrie sur le bouton de purge. Le relevé
-            // est fait à l'ouverture des Réglages, jamais en tâche de fond (arbitrage du
-            // pilotage) : le compte peut donc dater de quelques minutes, ce qui est sans
+            // est fait à l'ouverture des Réglages, jamais en tâche de fond :
+            // le compte peut donc dater de quelques minutes, ce qui est sans
             // conséquence, la recherche repartant de l'état réel du disque.
             if (missingPhotoCount > 0) {
                 SettingsRow(

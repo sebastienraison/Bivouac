@@ -41,7 +41,7 @@ internal fun computePlanificationDrawerHeights(
     dividerHeightPx: Float,
 ): PlanificationDrawerHeights {
     // Chaque cran se dimensionne sur ce que son contenu mesure, borné seulement par la hauteur de
-    // l'écran en filet de sécurité (BIV-57, recette sur appareil : un plafond en fraction
+    // l'écran en filet de sécurité (BIV-57, sur appareil : un plafond en fraction
     // d'écran rognait la courbe et la table).
     val summaryHeightPx = (
         if (measuredSummaryHeightPx > 0) {
@@ -58,7 +58,7 @@ internal fun computePlanificationDrawerHeights(
     val profileBottomReservePx = navigationBarHeightPx + dividerHeightPx
     val profileHeightPx = (summaryHeightPx + profileBlockHeightPx + profileBottomReservePx)
         .coerceIn(summaryHeightPx, fullHeightPx)
-    // Le cran Détails plafonne juste sous la barre d'état (RIC-95 recette), la table défile
+    // Le cran Détails plafonne juste sous la barre d'état (RIC-95), la table défile
     // au-delà. profileHeightPx contient déjà l'espace barre de navigation : le calcul ne change
     // pas par rapport à avant RIC-224.
     val segmentsMaxHeightPx = (fullHeightPx - profileHeightPx - statusBarHeightPx).coerceAtLeast(0f)

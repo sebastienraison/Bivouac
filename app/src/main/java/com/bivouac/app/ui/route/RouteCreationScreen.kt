@@ -116,7 +116,7 @@ fun RouteCreationScreen(
     val pendingEditPlan by viewModel.pendingEditPlan.collectAsStateWithLifecycle()
     val editUnavailable by viewModel.editUnavailable.collectAsStateWithLifecycle()
 
-    // --- Carte : couche et position d'ouverture (Q48) ---
+    // --- Carte : couche et position d'ouverture ---
     val settings = remember { RouteMapSettings(context) }
     val start by produceState<RouteMapStart?>(null) { value = settings.readStart() }
     val selectedLayer by settings.selectedLayer.collectAsStateWithLifecycle(initialValue = start?.layer ?: MapLayer.HIKING)
@@ -135,11 +135,11 @@ fun RouteCreationScreen(
     var failureQueue by remember { mutableStateOf(FailureQueue()) }
     var reopenedFailure by remember { mutableStateOf<LegFailure?>(null) }
 
-    // Q47 : les derniers chiffres restent pendant un calcul ou après un échec.
+    // Les derniers chiffres restent pendant un calcul ou après un échec.
     val shownStatsHolder = remember { arrayOfNulls<TrackStats>(1) }
     shownStatsHolder[0] = nextShownStats(shownStatsHolder[0], state.totalStats, draft)
     val shownStats = shownStatsHolder[0]
-    // Lot F1 : la mention « D+ partiel » suit les chiffres affichés (même règle Q47).
+    // Lot F1 : la mention « D+ partiel » suit les chiffres affichés.
     val shownMissingHolder = remember { intArrayOf(0) }
     shownMissingHolder[0] = nextShownMissingElevationLegs(shownMissingHolder[0], state.totalStats, state.missingElevationLegs, draft)
     val shownMissingElevationLegs = shownMissingHolder[0]
@@ -227,7 +227,7 @@ fun RouteCreationScreen(
     val saveState = saveIconState(kind, draft.points.size, draft.isComputing, mode != RouteEditMode.None, state.edit?.modified == true)
 
     fun requestQuit() {
-        // Q177 : le mode résultat n'a jamais été enregistré, la croix demande toujours, comme une trace
+        // Le mode résultat n'a jamais été enregistré, la croix demande toujours, comme une trace
         // importée jamais enregistrée dans la Planification. Seule la modification d'un parcours
         // enregistré ferme sans dialogue quand rien n'a changé.
         if (needsQuitConfirmation(isEditing, draft.points.size, state.edit?.modified == true)) showQuitDialog = true else onClose()
@@ -488,7 +488,7 @@ fun RouteCreationScreen(
             // Lot G2, mode résultat : le nom de la trace d'origine.
             suggestedName = if (isRevec) viewModel.revecSuggestedName() else "",
             onConfirm = ::save,
-            // Q46 : « Annuler » ramène à la construction, boucle comprise.
+            // « Annuler » ramène à la construction, boucle comprise.
             onDismiss = { showNameDialog = false },
         )
         return

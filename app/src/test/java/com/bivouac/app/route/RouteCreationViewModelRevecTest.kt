@@ -183,7 +183,7 @@ class RouteCreationViewModelRevecTest {
         val vm = vm(handle(), ImmediateRoutingEngine(), origin())
         vm.openRevecResult(result)
         idle()
-        // Q177 : l'écran appelle la règle avec isEditing = false en mode résultat (jamais enregistré).
+        // L'écran appelle la règle avec isEditing = false en mode résultat (jamais enregistré).
         assertTrue(needsQuitConfirmation(false, vm.state.value.draft.points.size, vm.state.value.edit!!.modified))
         vm.setLegMode(1, LegMode.TRAILS)
         idle()

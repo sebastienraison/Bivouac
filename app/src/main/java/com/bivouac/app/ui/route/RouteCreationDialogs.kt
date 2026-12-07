@@ -81,7 +81,7 @@ private fun legStatsLine(stats: TrackStats): String = stringResource(
 )
 
 /**
- * RIC-23 (lot F1, retouché au lot F2, Q134) : la mention sous la ligne de stats d'un tronçon droit.
+ * RIC-23 (lot F1, retouché au lot F2) : la mention sous la ligne de stats d'un tronçon droit.
  * Seule l'absence se marque : une altitude du modèle ne porte aucune mention. Null sinon.
  */
 @StringRes
@@ -138,7 +138,7 @@ internal fun LegMenuDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // Lot F1 : la marque « sans altitude » d'un tronçon droit ; rien sinon (Q134).
+                // Lot F1 : la marque « sans altitude » d'un tronçon droit ; rien sinon.
                 straightLegElevationText(elevation)?.let { res ->
                     Text(
                         stringResource(res),

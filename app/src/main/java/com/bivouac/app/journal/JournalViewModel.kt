@@ -452,7 +452,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     //
     // Ils étaient concaténés en fin de liste, dans l'ordre où ils avaient été choisis, en pariant
     // que personne n'attend d'une photo qu'on vient d'ajouter qu'elle se glisse ailleurs sous ses
-    // yeux. La recette a tranché l'inverse : une photo du matin ajoutée en fin d'édition se posait
+    // yeux. L'usage a montré l'inverse : une photo du matin ajoutée en fin d'édition se posait
     // en bout de bandeau, puis sautait à sa place chronologique à la sauvegarde : le bandeau
     // racontait deux histoires différentes à quelques secondes d'écart. La liste combinée est donc
     // triée exactement comme la requête DAO l'aurait rendue, voir PhotoDisplayOrder.
@@ -573,7 +573,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     private val _photoAddReport = MutableStateFlow<PhotoAddReport?>(null)
     val photoAddReport: StateFlow<PhotoAddReport?> = _photoAddReport.asStateFlow()
 
-    // Confirmation par dialogue avant suppression d'une photo (décidé en séance de conception) :
+    // Confirmation par dialogue avant suppression d'une photo :
     // même mécanique que _deleteTarget pour une trace entière, plus bas.
     private val _photoDeleteTarget = MutableStateFlow<LoggedTrackPhotoEntity?>(null)
     val photoDeleteTarget: StateFlow<LoggedTrackPhotoEntity?> = _photoDeleteTarget.asStateFlow()
@@ -990,7 +990,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
      *
      * [onFinished] est appelé quand tout est écrit, jamais avant, et c'est ce qui rend son sens au
      * bouton « Enregistrer » du dialogue de sortie : c'est lui qui porte la fermeture de l'écran.
-     * Signalé en recette, ce chemin-là perdait une partie des photos ajoutées alors que la
+     * Signalé sur appareil, ce chemin-là perdait une partie des photos ajoutées alors que la
      * disquette les enregistrait toutes. La cause tenait à l'enchaînement, sur le même clic, de
      * cette sauvegarde puis de closeTrack : celui-ci appelle discardPhotoEdits, dont la boucle de
      * suppression (un unlink par photo) rattrapait la boucle d'enregistrement, plus lente (un
@@ -1246,7 +1246,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
      *
      * C'est la phase longue du cycle photo : par image, une lecture complète des octets pour
      * l'empreinte, une lecture EXIF, une corrélation avec la trace, puis une copie complète en
-     * transit. Elle n'avait qu'un indicateur circulaire en marge du bandeau, que la recette a
+     * transit. Elle n'avait qu'un indicateur circulaire en marge du bandeau, que l'usage a
      * jugé insuffisant : rien ne disait où en était le lot, et la croix de l'écran restait
      * cliquable pendant tout ce temps. Elle passe donc sous le même dialogue bloquant que
      * l'enregistrement, voir [PhotoOperationProgress].
@@ -1642,7 +1642,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
 
     /**
      * RIC-178 : « Replacer à la position GPS » / « Replacer selon l'heure de prise de vue », menu
-     * Position de la visionneuse (option C décidée par Seb). Rejoue [PhotoPositionCorrelator] sur
+     * Position de la visionneuse (option C). Rejoue [PhotoPositionCorrelator] sur
      * les métadonnées d'origine de [photo] (latitude/longitude/takenAtMillis, jamais touchées par un
      * repositionnement manuel, voir LoggedTrackPhotoEntity) : rien à relire en base au-delà de ce
      * qui l'est déjà, la routine rend exactement le résultat qu'aurait donné l'import.
@@ -1985,7 +1985,7 @@ class JournalViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * RIC-227 (décision de Seb du 15/10) : une fois le rapport fermé, les questions « Bivouac
+     * RIC-227 : une fois le rapport fermé, les questions « Bivouac
      * détecté dans « nom » » des randos du lot restées à la version 0, dans l'ordre d'import.
      */
     fun dismissSeparateImportReport() {

@@ -104,7 +104,7 @@ class RouteDraftControllerTest {
 
     @Test
     fun insertIntoAStraightLegKeepsStraightOnBothHalves() {
-        // Q44, décision de Seb du 07/11 : un point inséré dans un tronçon droit donne deux tronçons droits.
+        // Un point inséré dans un tronçon droit donne deux tronçons droits.
         val h = ControllerHarness()
         listOf(A, B).forEach { h.controller.addPoint(it) }
         h.controller.setLegMode(0, LegMode.STRAIGHT)
@@ -254,7 +254,7 @@ class RouteDraftControllerTest {
         assertFalse(h.draft.isLoop)
     }
 
-    // --- Boucle fermée : un seul point départ-arrivée (Q45), pas de prolongement (Q46) ---
+    // --- Boucle fermée : un seul point départ-arrivée, pas de prolongement ---
 
     private fun closedLoop(): ControllerHarness {
         val h = ControllerHarness()

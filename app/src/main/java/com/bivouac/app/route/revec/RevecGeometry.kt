@@ -11,7 +11,7 @@ import kotlin.math.min
 
 /*
  * RIC-23 (lot G1) : géométrie pure de la revectorisation, sans Android. Logique établie par le banc
- * du pilotage du 09/11 (17 traces), réécrite ici dans le style de l'app.
+ * du 09/11 (17 traces), réécrite ici dans le style de l'app.
  */
 
 /**

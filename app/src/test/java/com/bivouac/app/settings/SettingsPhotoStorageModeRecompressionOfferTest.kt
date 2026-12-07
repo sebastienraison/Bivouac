@@ -34,7 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * RIC-157, retour de recette : la proposition de recompresser le stock, enchaînée depuis les
+ * RIC-157 : la proposition de recompresser le stock, enchaînée depuis les
  * Réglages juste après avoir basculé vers la copie réduite.
  *
  * Même infrastructure que StorageUsageRecompressionExclusionTest et

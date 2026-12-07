@@ -142,7 +142,7 @@ internal fun ThreeStopPlanificationDetail(
         var measuredSummaryHeightPx by remember { mutableIntStateOf(0) }
         // Rekeyé quand le bloc segments se démonte (dernier bivouac supprimé) : une mesure
         // figée d'un bloc qui n'existe plus gardait sinon le cran Détails à sa vieille hauteur,
-        // avec une grande zone vide à la place de la table (RIC-95 recette, 2e passe).
+        // avec une grande zone vide à la place de la table (RIC-95).
         // Lot R3 : le contenu de Détails est aussi la liste des passages difficiles ; la mesure est donc reclée
         // sur la présence de l'un OU de l'autre, pour ne pas garder la hauteur figée d'un contenu disparu.
         val hasDetailContent = bivouacPoints.isNotEmpty() || track.difficultPassages.isNotEmpty()
@@ -184,7 +184,7 @@ internal fun ThreeStopPlanificationDetail(
             anchors = anchors,
             trackKey = track,
             // Sans bivouac ni passage difficile, le cran Détails n'a aucun contenu propre : bouton grisé
-            // et inerte plutôt qu'une navigation vers un cran vide (RIC-95 recette 2, décision produit ;
+            // et inerte plutôt qu'une navigation vers un cran vide (RIC-95 ;
             // lot R3 : les passages difficiles sont un contenu).
             detailEnabled = hasDetailContent,
         )
@@ -338,7 +338,7 @@ internal enum class OpenTraceMenuAction { RENAME, EDIT_ROUTE, MAKE_EDITABLE, REV
  * ou non, que BRouter soit installé ou non (c'est la sonde qui le dira).
  *
  * Lot Q : « Inverser le parcours » pour toute trace d'au moins deux points, juste sous « Modifier le
- * parcours » ou « Rendre la trace modifiable » (recette du 12/11), donc avant « Estimer l'altitude » ;
+ * parcours » ou « Rendre la trace modifiable », donc avant « Estimer l'altitude » ;
  * sous « Renommer » quand aucune des deux n'est proposée.
  */
 internal fun openTraceMenuActions(

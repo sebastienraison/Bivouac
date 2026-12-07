@@ -167,7 +167,7 @@ class StringsResourcesConsistencyTest {
         // motifs de date morts ; RIC-190 : 10 fragments de countLabel fondus dans leurs phrases,
         // +2 clés, moins 4 clés de format devenues sans objet), moins les clés volontairement non
         // générées (bilan_month_initials_array, voir generate_strings.py SKIPPED_KEYS), plus
-        // app_name fixe. Le pilotage tient ce nombre à jour à chaque régénération depuis le maître.
+        // app_name fixe. Ce nombre est tenu à jour à chaque régénération depuis le maître.
         //
         // Le compte exact n'est pas le sujet : ce garde-fou attrape une génération vide ou
         // tronquée, pas un écart d'une clé. Il se met à jour quand un lot bouge l'inventaire.

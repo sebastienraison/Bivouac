@@ -51,8 +51,8 @@ internal fun resolveAltitudeMarks(
     return candidates.filter { it in kept }
 }
 
-/** Priorité d'un libellé de l'axe horizontal, du plus fort au plus faible (décision du propriétaire,
- * RIC-215) : l'ordre des constantes EST l'ordre de priorité. */
+/** Priorité d'un libellé de l'axe horizontal, du plus fort au plus faible (RIC-215) :
+ * l'ordre des constantes EST l'ordre de priorité. */
 internal enum class AxisLabelPriority { CURSOR, ENDPOINT, BIVOUAC, INTERMEDIATE }
 
 internal enum class AxisLabelAlign { START, END, CENTER }

@@ -37,7 +37,7 @@ data class BlockingProgress(
 /**
  * RIC-156 : seuil d'apparition. En dessous, l'opération se termine sans que rien ne soit affiché.
  *
- * Mesuré en recette : l'enregistrement des détails d'une trace sans photo prend ~43 ms, et le
+ * Mesuré sur appareil : l'enregistrement des détails d'une trace sans photo prend ~43 ms, et le
  * dialogue y apparaissait puis disparaissait dans la même respiration, perçu comme un défaut
  * d'affichage, pas comme une information. 200 ms est le seuil courant en deçà duquel une attente
  * est ressentie comme instantanée : rien à signaler à l'utilisateur.

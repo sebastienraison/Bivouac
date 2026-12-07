@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
  * CURSOR_BUBBLE_PHOTO_RADIUS_METERS autour de la première comme avant ce ticket : un cluster est un
  * regroupement en PIXELS D'ÉCRAN (voir clusterPhotos), donc à un zoom éloigné ses membres peuvent
  * être éloignés de bien plus que 20 m sur le terrain réel, c'était le bug remonté (RIC-43/RIC-139
- * l'avaient recette sans ce cas).
+ * l'avaient testé sans ce cas).
  *
  * cursorBubbleContent est internal pour ce test, sur le même principe que directionArrowIndices
  * (DirectionArrowIndicesTest) : la règle de construction du contenu de la bulle mérite d'être

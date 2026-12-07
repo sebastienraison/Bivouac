@@ -30,7 +30,7 @@ import org.robolectric.Shadows.shadowOf
 /**
  * RIC-149 : la course entre l'enregistrement des photos et la sortie de l'écran.
  *
- * Symptôme rapporté en recette : enregistrer par le bouton « Enregistrer » du dialogue « quitter
+ * Symptôme rapporté sur appareil : enregistrer par le bouton « Enregistrer » du dialogue « quitter
  * sans enregistrer ? » perd une partie des photos qu'on venait d'ajouter, alors que la disquette,
  * elle, les enregistre toutes. Deux gestes, le même enregistrement, deux résultats.
  *

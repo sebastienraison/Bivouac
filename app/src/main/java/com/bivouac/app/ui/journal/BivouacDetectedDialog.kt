@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 internal data class BivouacDateTimes(val stop: String, val resume: String)
 
 /**
- * RIC-227 (textes validés par Seb le 15/10) : « mardi 12 août à 20h30 » / « Tuesday 12 August at
+ * RIC-227 : « mardi 12 août à 20h30 » / « Tuesday 12 August at
  * 20:30 », dans la [locale] des dates de l'app (AppLocale, RIC-245) et le fuseau du bivouac ([zone], celui retenu par la
  * détection, pas celui de l'appareil). [pattern] et [patternWithYear] sont les motifs de
  * l'inventaire (`bivouac_detected_datetime_pattern` et `..._with_year`) : le second sert aux deux
@@ -57,7 +57,7 @@ internal fun formatBivouacDateTimes(
 }
 
 /**
- * RIC-235 (validé par Seb le 22/10, forme compacte le 23/10) : durée du trou dans le corps du
+ * RIC-235 : durée du trou dans le corps du
  * dialogue, alignée sur le motif des instants : « 19h02 » en français, « 19h 02m » en anglais
  * (`bivouac_detected_gap_hours_minutes`). En français, c'est la forme de la frise
  * (formatPauseDuration, qui ne change pas). Sous une heure, « 59 min »

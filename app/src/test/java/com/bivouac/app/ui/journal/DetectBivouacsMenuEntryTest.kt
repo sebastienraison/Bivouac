@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-227 (décision de Seb du 15/10) : l'entrée « Détecter les bivouacs » n'apparaît pas tant que
+ * RIC-227 : l'entrée « Détecter les bivouacs » n'apparaît pas tant que
  * la vue détail est en édition, en placement d'une photo ou pendant une opération photo.
  */
 class DetectBivouacsMenuEntryTest {

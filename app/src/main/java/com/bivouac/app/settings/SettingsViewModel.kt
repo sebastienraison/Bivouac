@@ -164,7 +164,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
      * C'est lui, et lui seul, qui fait exister « Retrouver les photos manquantes » : proposer en
      * permanence une action qui ne pourrait que répondre « zéro » ajouterait du bruit dans les
      * Réglages pour un cas qui, chez la plupart des gens, ne se produira jamais. Un `stat` par
-     * photo à l'ouverture, jamais de détection en tâche de fond : arbitrage du pilotage.
+     * photo à l'ouverture, jamais de détection en tâche de fond.
      */
     private val _missingPhotoCount = MutableStateFlow(0)
     val missingPhotoCount: StateFlow<Int> = _missingPhotoCount.asStateFlow()

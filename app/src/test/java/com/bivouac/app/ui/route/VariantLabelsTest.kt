@@ -130,7 +130,7 @@ class VariantLabelsTest {
 
     @Test
     fun theEffortCostIsTheHeavierOfLengthAndAscentInItsOwnUnit() {
-        // L'exemple de la recette : balisé à +0,1 km et +200 m de D+ : « 200 m de D+ en plus », à 150 comme à 100 m par km.
+        // L'exemple relevé sur appareil : balisé à +0,1 km et +200 m de D+ : « 200 m de D+ en plus », à 150 comme à 100 m par km.
         assertEquals(VariantCost.MoreAscent(200), note(RouteVariant.MARKED, length = 100.0, marked = 800.0, ascent = 200.0, rate = 150.0).cost)
         assertEquals(VariantCost.MoreAscent(200), note(RouteVariant.MARKED, length = 100.0, marked = 800.0, ascent = 200.0, rate = 100.0).cost)
         // La longueur pèse plus : 0,9 km contre 30 m de D+.

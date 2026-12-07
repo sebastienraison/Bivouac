@@ -60,7 +60,7 @@ class TrekDayDatesTest {
         )
     }
 
-    // Liste du Journal : fin du jour = startedAtMillis + elapsedSeconds (pilotage, 22/10).
+    // Liste du Journal : fin du jour = startedAtMillis + elapsedSeconds.
     @Test
     fun `liste, un jour qui passe minuit porte ses deux dates`() {
         val start = at("2025-12-31T20:00:00")

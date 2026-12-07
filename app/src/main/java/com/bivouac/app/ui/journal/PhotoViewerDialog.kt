@@ -455,10 +455,10 @@ internal fun pagerIndexAfterRemoval(sizeBeforeRemoval: Int, removedIndex: Int): 
  * RIC-43 : la visionneuse occupe réellement toute la dalle : barres système masquées, encoche
  * couverte, fond noir de bord à bord, et rend tout à la fermeture.
  *
- * Deux recettes successives ont mené ici. La première signalait, en paysage, la bande latérale de
+ * Deux essais successifs sur appareil ont mené ici. La première signalait, en paysage, la bande latérale de
  * l'encoche restée à la couleur du système : une fenêtre est par défaut mise en boîte autour de
  * l'encoche, bon comportement pour une interface, mauvais pour une visionneuse. Dessiner derrière
- * l'encoche a réglé ce bord-là, mais la seconde recette a montré que la barre de statut, elle,
+ * l'encoche a réglé ce bord-là, mais le second essai a montré que la barre de statut, elle,
  * restait en haut : couvrir l'encoche ne dit rien des barres, qui sont un réglage à part.
  *
  * D'où le mode immersif ici : les barres sont masquées tant que la visionneuse est ouverte, et un

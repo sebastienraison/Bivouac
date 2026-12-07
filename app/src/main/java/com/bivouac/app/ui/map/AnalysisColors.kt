@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * RIC-146 lot 3 : palette du mode Analyse, regroupée dans ce seul fichier pour être retouchée
- * facilement après essai sur téléphone (conception section 6, décision de Seb "réglage final sur
- * un vrai téléphone"). Les trois listes ont 5 couleurs, une par classe (0 à 4) rendue par
+ * facilement après essai sur téléphone (conception section 6, réglage final sur
+ * un vrai téléphone). Les trois listes ont 5 couleurs, une par classe (0 à 4) rendue par
  * [com.bivouac.app.data.gpx.AnalysisParameters.paceClassOf]/[slopeClassOf]/[speedClassOf].
  *
  * [neutral] habille un tronçon sans classe (pas de référence, ou trace sans horodatage hors pente) :
@@ -55,5 +55,5 @@ object AnalysisColors {
     }
 }
 
-/** Les trois colorations proposées par le mode Analyse (conception section 2, décision de Seb). */
+/** Les trois colorations proposées par le mode Analyse (conception section 2). */
 enum class AnalysisColoring { PACE, SLOPE, SPEED }

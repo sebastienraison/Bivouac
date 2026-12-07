@@ -15,7 +15,7 @@ import kotlin.math.abs
 // (GPS_CONTRADICTED_TIME_TOLERANCE_MILLIS), voir correlate.
 object PhotoPositionCorrelator {
 
-    // "Quelques minutes" (décidé en séance de conception) : l'horloge du téléphone-photo n'est
+    // "Quelques minutes" : l'horloge du téléphone-photo n'est
     // pas garantie synchro avec le GPS.
     //
     // Valeur re-questionnée après la correction de fuseau de PhotoExifReader, et gardée telle

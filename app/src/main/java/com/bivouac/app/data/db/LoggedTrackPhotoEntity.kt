@@ -153,7 +153,7 @@ data class LoggedTrackPhotoEntity(
  * s'affiche en fin de bandeau tant qu'elle n'est pas enregistrée, puis saute à sa place
  * chronologique à la sauvegarde : deux ordres pour la même sortie, à quelques secondes d'écart.
  *
- * Signalé en recette. Le tri est stable côté Kotlin (`sortedWith`), donc deux photos strictement
+ * Signalé sur appareil. Le tri est stable côté Kotlin (`sortedWith`), donc deux photos strictement
  * ex æquo gardent l'ordre de la liste d'entrée : les persistées d'abord, puis les ajouts dans
  * l'ordre où ils ont été choisis.
  */

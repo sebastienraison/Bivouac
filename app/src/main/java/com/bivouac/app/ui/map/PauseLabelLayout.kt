@@ -9,7 +9,7 @@ package com.bivouac.app.ui.map
  * dessine les rectangles rendus. Le calcul se refait à chaque `draw` : le zoom change les positions
  * écran, donc aussi les recouvrements, et rien n'est mis en cache.
  *
- * Règle (décision de Seb) : on empile. Une étiquette dont le rectangle en recouvre un déjà placé
+ * Règle : on empile. Une étiquette dont le rectangle en recouvre un déjà placé
  * monte juste au-dessus de lui (avec un petit écart, `gap` dans [stack]), et ainsi de suite jusqu'à
  * ne plus rien recouvrir. Elle garde l'abscisse de son marqueur : seule la hauteur change.
  *

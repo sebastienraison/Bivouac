@@ -40,7 +40,7 @@ class MapLayerPreferences(private val context: Context) {
     private val creationZoomKey = doublePreferencesKey("route_creation_map_zoom")
 
     /**
-     * RIC-23 (Q48) : la dernière position de la carte de création de parcours ; null tant qu'aucune
+     * RIC-23 : la dernière position de la carte de création de parcours ; null tant qu'aucune
      * n'a été gardée (tout premier usage : l'écran prend le cadrage par défaut de HikeMapView).
      */
     val creationMapPosition: Flow<SavedMapPosition?> = context.mapLayerDataStore.data.map { prefs ->

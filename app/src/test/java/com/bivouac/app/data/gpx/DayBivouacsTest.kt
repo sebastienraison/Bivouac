@@ -266,7 +266,7 @@ class DayBivouacsTest {
         assertEquals(2 * HALF_DAY_SECONDS + NIGHT_HOURS * 3_600, refused.elapsedSeconds)
         // Pause : la nuit seule (la marche est continue de part et d'autre).
         assertEquals(NIGHT_HOURS * 3_600.0, refused.sums.pausedSeconds, 0.0)
-        // Heures à l'arrêt de la calibration : sans la nuit, comme le jour découpé (Seb, 15/10).
+        // Heures à l'arrêt de la calibration : sans la nuit, comme le jour découpé.
         assertEquals(split.sums.aggregate.stoppedHours, refused.sums.aggregate.stoppedHours, 0.0)
         val real = RealDurationCalculator.forDays(listOf(dayRow(refused)))!!
         assertEquals(2 * HALF_DAY_SECONDS, real.walkingSeconds)
@@ -294,7 +294,7 @@ class DayBivouacsTest {
         assertEquals(asPause.pausedSeconds, refused.sums.pausedSeconds, 1e-9)
         assertEquals(TrackStatsCalculator.compute(built.points).distanceMeters, refused.stats.distanceMeters, 0.0)
         assertEquals(2 * HALF_DAY_SECONDS + NIGHT_HOURS * 3_600, refused.elapsedSeconds)
-        // ... mais pas les sommes de calibration (décision de Seb du 15/10) : la pause détectée met
+        // ... mais pas les sommes de calibration : la pause détectée met
         // ses 17 h dans les heures à l'arrêt, la nuit refusée non. Celles-ci sont, comme le rythme
         // par pente, exactement celles du jour avec la nuit en bivouac.
         assertTrue(asPause.aggregate.stoppedHours >= NIGHT_HOURS)

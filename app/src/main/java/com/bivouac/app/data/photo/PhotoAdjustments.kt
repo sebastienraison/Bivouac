@@ -18,7 +18,7 @@ import com.bivouac.app.data.db.LoggedTrackPhotoEntity
  * 2. [rotationQuarterTurns], un DELTA par-dessus, en quarts de tour horaires ;
  * 3. [cropRect], exprimé dans le repère de l'image déjà tournée.
  *
- * Décision produit (2026-09-16) : le recadrage DEVIENT la photo, partout. Vignettes, bulle de la
+ * Le recadrage DEVIENT la photo, partout. Vignettes, bulle de la
  * carte, visionneuse : toutes ne montrent que la zone retenue, comme s'il s'agissait d'une image à
  * part entière. L'image entière n'est visible que dans l'éditeur « Ajuster ».
  */
@@ -59,7 +59,7 @@ data class PhotoAdjustments(
      * paysage dans une image devenue portrait). Le cadre pivote donc avec elle, et la zone retenue
      * reste exactement la même portion de paysage.
      *
-     * Décidé en conception : surtout pas de réinitialisation du cadre à chaque rotation. Recadrer
+     * Surtout pas de réinitialisation du cadre à chaque rotation. Recadrer
      * puis redresser est un enchaînement naturel ; perdre le cadre au passage serait une punition.
      */
     private fun rotatedBy(quarterTurns: Int): PhotoAdjustments = PhotoAdjustments(

@@ -43,7 +43,7 @@ import kotlin.math.abs
  *     e <= bornes[3], sinon. Deux bornes strictes puis deux inclusives, comme le portage de
  *     référence (`reference_lot2.py`) : ce n'est pas une coquille, ni un cas symétrique.
  *   - [slopeClassBoundsPercent] : classe de pente selon la valeur ABSOLUE de la pente nette
- *     (sans distinguer montée et descente, décision de Seb section 2), bornes toutes strictes.
+ *     (sans distinguer montée et descente), bornes toutes strictes.
  *   - [speedClassBoundsKmh] : classe de vitesse en marche, bornes toutes strictes.
  *   - [minReferenceSegmentsPerBand] : sous ce nombre de tronçons dans la référence, une bande
  *     replie sur la vitesse de la rando elle-même (section 5.4).

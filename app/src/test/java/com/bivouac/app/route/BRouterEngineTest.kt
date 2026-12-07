@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 /**
  * RIC-23 : ce qui, dans BRouterEngine, se vérifie sans appareil : BRouter absent, les deux
  * intents, les paramètres d'appel. La lecture du json est dans BRouterJsonTest. La liaison réelle et la
- * release (R8) sont vérifiées par le pilotage sur appareil.
+ * release (R8) sont vérifiées sur appareil.
  */
 @RunWith(RobolectricTestRunner::class)
 class BRouterEngineTest {

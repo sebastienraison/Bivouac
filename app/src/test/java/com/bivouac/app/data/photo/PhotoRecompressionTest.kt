@@ -131,11 +131,11 @@ class PhotoRecompressionTest {
         assertNull(PhotoRecompression.estimate(listOf(100_000L, 200_000L)))
     }
 
-    // --- shouldOfferRecompressionAfterModeChange (RIC-157, retour de recette) ------------------
+    // --- shouldOfferRecompressionAfterModeChange (RIC-157) ------------------
 
     private val someEstimate = PhotoRecompression.Estimate(photoCount = 3, freedBytes = 9_000_000L)
 
-    // Le cas nominal : c'est exactement le retour de recette à couvrir.
+    // Le cas nominal : c'est exactement le cas à couvrir.
     @Test
     fun offersRecompressionOnASwitchToReducedWithFullPhotosAndSomethingToGain() {
         assertTrue(

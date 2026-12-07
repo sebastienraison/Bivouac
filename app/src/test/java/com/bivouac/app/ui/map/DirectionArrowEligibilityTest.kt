@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-139 (retouche recette) : reproduit puis verrouille le bug remonté en recette : « aucune
+ * RIC-139 : reproduit puis verrouille le bug remonté : « aucune
  * flèche de direction sur le détail Journal d'un trek multi-jours ».
  *
  * L'hypothèse de départ pointait le chemin de rendu multi-jours du Journal (polylignes par jour,
@@ -21,8 +21,8 @@ import org.junit.Test
  * TrackGeometry.isLoop répondait vrai (départ et arrivée à moins de 50 m l'un de l'autre),
  * restriction héritée de BIV-46. Un trek multi-jours point-à-point (qui ne revient pas à son point
  * de départ, le cas le plus courant sur plusieurs jours) tombait donc TOUJOURS hors champ, et un
- * mono-jour point-à-point aurait exactement le même sort : la césure observée en recette
- * (mono-jour OK, multi-jours KO) reflète les traces que Seb avait sous la main pour chaque cas,
+ * mono-jour point-à-point aurait exactement le même sort : la césure observée
+ * (mono-jour OK, multi-jours KO) reflète les traces utilisées pour chaque cas,
  * pas une différence de code.
  *
  * Ce fichier prouve les deux faces :

@@ -11,7 +11,7 @@ import org.junit.Test
  *
  * Deux symptômes à couvrir, et un piège :
  *  - une opération éclair (l'enregistrement des détails d'une trace sans photo, ~43 ms mesurées en
- *    recette) ne doit RIEN afficher ;
+ *    pratique) ne doit RIEN afficher ;
  *  - une opération qui franchit tout juste le seuil d'apparition ne doit pas disparaître aussitôt ;
  *  - et rien de tout cela ne doit toucher à l'état « opération en vol » lui-même, qui reste posé au
  *    geste et levé à la fin réelle. C'est pour ça que cette fonction ne rend qu'un verdict visuel :

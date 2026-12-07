@@ -14,9 +14,9 @@ import org.junit.Test
 // RIC-222, 2026-10-13 : test de reproduction, échoue tant que le défaut n'est pas corrigé.
 // 2026-10-14 (RIC-225) : le test du détecteur est vert contre BivouacDetector.
 // 2026-10-14 (RIC-226) : les deux tests de temps de marche (Journal, Analyse) sont actifs et verts.
-// 2026-10-15 (RIC-226, décision du pilotage) : les tests qui décrivaient l'ancien comportement (part de
+// 2026-10-15 (RIC-226) : les tests qui décrivaient l'ancien comportement (part de
 // marche sur l'écoulé avec la nuit, nuit à 40 m comptée en pause) sont retirés, contraires à la
-// conception validée le 14/10 (§3.4, « la nuit est retirée de la durée écoulée et du temps de
+// conception validée (§3.4, « la nuit est retirée de la durée écoulée et du temps de
 // marche »). Le comportement attendu est verrouillé par DayBivouacsTest (mêmes chiffres à 40 m et à
 // 141 m, et mêmes chiffres qu'en deux fichiers).
 // Un trek de deux jours importé en UN SEUL fichier GPX : la nuit (trou d'enregistrement de 17 h entre

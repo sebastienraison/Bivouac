@@ -35,7 +35,7 @@ class RouteCreationLogicTest {
         return h.draft
     }
 
-    // --- Q47 : chiffres du bandeau ---
+    // --- Chiffres du bandeau ---
 
     @Test
     fun aKnownTotalReplacesWhatWasShown() {

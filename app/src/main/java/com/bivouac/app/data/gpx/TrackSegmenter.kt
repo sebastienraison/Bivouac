@@ -72,7 +72,7 @@ object TrackSegmenter {
      * RIC-114 : tout est lu sur la série commune du jour ([TrackStatsCalculator.series], sans
      * coupure), exactement celle qui donne le D+ du jour : distance filtrée, altitude lissée en
      * distance. Les points sans altitude y portent une altitude interpolée, déjà mêlée à la moyenne
-     * de leurs voisins : ils ne sont plus écartés, ce qui revient sur le choix de RIC-138 au profit
+     * de leurs voisins : ils ne sont plus écartés, ce qui revient sur ce que posait RIC-138 au profit
      * de l'invariant somme(D+ de tous les segments, reliquat compris) == D+ du jour.
      *
      * Un segment ne s'ouvre et ne se ferme que sur un point horodaté, puisque sa durée en dépend :

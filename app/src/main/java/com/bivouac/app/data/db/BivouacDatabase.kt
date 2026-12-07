@@ -469,7 +469,7 @@ abstract class BivouacDatabase : RoomDatabase() {
         //
         // Sept ALTER TABLE ADD COLUMN et rien d'autre, même patron que MIGRATION_15_16 /
         // MIGRATION_16_17 : aucune recréation de table, aucune copie, aucun rattrapage. La règle
-        // vaut encore plus ici que d'habitude : l'appareil de recette porte une base réelle avec de
+        // vaut encore plus ici que d'habitude : l'appareil de test porte une base réelle avec de
         // vraies photos, et il n'y a rigoureusement rien à gagner à recréer la table.
         //
         // UNE SEULE migration pour tout le chantier « manipulation des photos », lot 2 compris

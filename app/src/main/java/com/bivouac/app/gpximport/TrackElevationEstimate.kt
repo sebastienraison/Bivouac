@@ -8,7 +8,7 @@ import com.bivouac.app.data.model.HikeTrack
 internal enum class TrackLoadOrigin { IMPORTED_FILE, CREATED_ROUTE, BANK_ENTRY, RESTORED_SESSION }
 
 /**
- * RIC-23 (lot F2, décision 1 du 09/11) : faut-il PROPOSER l'estimation d'altitude à l'utilisateur
+ * RIC-23 (lot F2) : faut-il PROPOSER l'estimation d'altitude à l'utilisateur
  * quand une trace vient d'être chargée ? Oui pour un fichier importé seulement ([TrackLoadOrigin.IMPORTED_FILE]),
  * sans altitude exploitable ([elevationUsable] faux : critère de `ElevationAvailability`) et
  * l'interrupteur des fonctions non libres actif. Pas pour un parcours créé dans l'app, une entrée

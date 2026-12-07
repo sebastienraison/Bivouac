@@ -28,7 +28,7 @@ import java.time.ZoneId
  * forcée ([pausesAndSegments], paramètre `forcedPauses`) : elle reste dans la durée écoulée, compte
  * dans le temps de pause, jamais dans le temps de marche, et ne coupe ni les morceaux ni la série
  * (la distance de l'arrêt à la reprise est comptée, comme pour toute pause). Seule exception, la
- * calibration (Seb, 15/10) : aucun tronçon de 200 m ne la contient, si bien qu'elle n'entre ni dans
+ * calibration : aucun tronçon de 200 m ne la contient, si bien qu'elle n'entre ni dans
  * les heures à l'arrêt (provision de pause de la calibration Auto) ni dans le rythme par pente.
  * Tant qu'aucune réponse n'a été donnée, il n'y a aucun refus : la nuit reste un bivouac, comme au
  * lot 2.
@@ -135,7 +135,7 @@ object DayBivouacs {
      * du jour : des pauses quelle que soit la distance, fusionnées avec les pauses détectées. Elles
      * sont dans les PAUSES rendues (temps de pause, frise, Analyse), mais dans aucun TRONÇON : les
      * tronçons de 200 m sont découpés de part et d'autre de chaque nuit refusée, comme pour un
-     * bivouac (décision de Seb du 15/10 : une pause de 17 h ne doit pas entrer dans les heures à
+     * bivouac (une pause de 17 h ne doit pas entrer dans les heures à
      * l'arrêt, `DaySegmentAggregate.stoppedHours`, qui font la provision de pause de la calibration
      * Auto). Les sommes de calibration et le rythme par pente d'un jour à nuit refusée sont donc
      * ceux du même jour avec la nuit en bivouac ; seul le temps de pause diffère. Sans pause forcée,

@@ -5,7 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
- * RIC-43 : la règle du bouton « Ajouter » du bandeau Photos, celle que la recette a prise en
+ * RIC-43 : la règle du bouton « Ajouter » du bandeau Photos, celle qui a été prise en
  * défaut : un appui produit toujours quelque chose de visible.
  *
  * Ce qui manquait n'était pas une branche, c'était un événement : après un refus définitif, la

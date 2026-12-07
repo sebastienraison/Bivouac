@@ -85,7 +85,7 @@ internal class ThreeStopDrawerState(
     var anchors: Map<DrawerStop, Float> = initialAnchors
 
     /**
-     * Cran Détails autorisé ou non (RIC-95 recette 2, décision produit) : Planification le
+     * Cran Détails autorisé ou non (RIC-95) : Planification le
      * désactive quand la trace n'a aucun point de bivouac, puisqu'il n'y a alors rien à montrer
      * à ce cran ; Journal le laisse toujours actif. Piloté par [rememberThreeStopDrawerState].
      * Désactivé : le bouton de la rangée est grisé et inerte, la poignée saute le cran, et toute
@@ -108,7 +108,7 @@ internal class ThreeStopDrawerState(
      * Portion (en px) de la barre de statut réellement recouverte par la feuille : 0 tant que son
      * bord haut est en dessous, la hauteur complète quand elle touche le bord de l'écran. Sert à
      * insérer l'espace protégeant le contenu de la barre de statut. Basé sur la position absolue
-     * et non sur la progression vers le cran Détails (RIC-95 recette) : côté Planification, le
+     * et non sur la progression vers le cran Détails (RIC-95) : côté Planification, le
      * cran Détails s'arrête souvent en milieu d'écran, et l'ancienne logique y insérait l'espace
      * complet dès ce cran, volant sa hauteur au contenu qui partait en scroll interne.
      */
@@ -176,7 +176,7 @@ internal class ThreeStopDrawerState(
 }
 
 /**
- * State holder du tiroir, recréé (donc reparti au cran Profil, décision RIC-95 : pas de mémoire
+ * State holder du tiroir, recréé (donc reparti au cran Profil, RIC-95 : pas de mémoire
  * du cran d'une trace à l'autre) à chaque changement de [trackKey].
  */
 @Composable

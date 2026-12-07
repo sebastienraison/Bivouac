@@ -142,7 +142,7 @@ internal const val TRACK_TAP_TOLERANCE_DP = 24f
 // seule. Une fraction de la largeur visible est la seule mesure qui garde la même densité de
 // flèches à tous les zooms, parce que c'est celle que l'œil applique.
 //
-// RIC-139 (retouche recette) : 25 % (quatre flèches par largeur d'écran) faisait trop dense à la
+// RIC-139 : 25 % (quatre flèches par largeur d'écran) faisait trop dense à la
 // relecture ; remonté à un tiers, environ trois flèches par largeur d'écran.
 private const val ARROW_SPACING_SCREEN_FRACTION = 1.0 / 3.0
 
@@ -177,7 +177,7 @@ private const val CURSOR_HIT_RADIUS_DP = 28f
 // RIC-185 : rayon du halo du marqueur de repositionnement (photoPlacementMarkerIcon), en fraction
 // de la largeur intrinsèque du pin. Partagé par le dessin ET par la zone de saisie élargie
 // (PhotoPlacementHitMarker, plus bas) : sans ce partage, les deux pouvaient diverger silencieusement
-// à la prochaine retouche de l'un des deux, exactement le bug remonté en recette version "zone de
+// à la prochaine retouche de l'un des deux, exactement le bug remonté, version "zone de
 // saisie" (le halo se voyait, mais ne captait pas le toucher).
 private const val PHOTO_PLACEMENT_HALO_RADIUS_FACTOR = 0.9f
 
@@ -723,7 +723,7 @@ private fun renderTrack(
     val points = track.points
     val geoPoints = points.map { GeoPoint(it.latitude, it.longitude) }
 
-    // RIC-185 : recette S22 du 17/09, en mode placement d'une photo (photoPlacementTarget non nul)
+    // RIC-185 : en mode placement d'une photo (photoPlacementTarget non nul)
     // le marqueur du halo doit gagner tout conflit de toucher, et lui seul doit rester réactif.
     // overlayRules centralise les décisions que ce ticket fait dépendre du mode, pour que renderTrack
     // ne teste jamais `photoPlacementTarget != null` séparément à chaque overlay : un futur oubli
@@ -823,7 +823,7 @@ private fun renderTrack(
     //
     // RIC-185 : absent pendant le mode placement (overlayRules.trackTapOverlayEnabled). Sans ça, un
     // toucher à côté du halo posait le curseur ET ouvrait sa bulle, l'un des trois symptômes de la
-    // recette S22 du 17/09.
+    // défaillance constatée sur S22.
     if (overlayRules.trackTapOverlayEnabled) {
         val trackTapClearingCluster: (Int) -> Unit = { index ->
             activeClusterState.photoIds = null
@@ -878,7 +878,7 @@ private fun renderTrack(
             // précédent ailleurs sur la carte, même raison que trackTapClearingCluster ci-dessus.
             //
             // RIC-185 : interactive = overlayRules.photoMarkersInteractive, false pendant le mode
-            // placement (l'un des trois symptômes de la recette S22 : un pin photo sous le doigt
+            // placement (l'un des trois symptômes de la défaillance constatée sur S22 : un pin photo sous le doigt
             // prenait le toucher avant le marqueur de placement).
             photoMarker(
                 mapView, geoPoints, cluster.photos.first(), onCursorChangedClearingCluster, iconCache,
@@ -974,7 +974,7 @@ private fun renderTrack(
         )
         // RIC-185 : pas de réouverture pendant le mode placement (overlayRules.cursorBubbleReopens).
         // renderTrack l'a déjà fermée tout en haut (cursorInfoWindow.close()) ; ne pas la rouvrir ici
-        // suffit à la garder fermée, c'était le troisième symptôme de la recette S22 (un toucher à
+        // suffit à la garder fermée, c'était le troisième symptôme de la défaillance constatée sur S22 (un toucher à
         // côté du halo rouvrait la bulle du dernier curseur posé).
         // RIC-146 lot 7 (brief Partie E) : l'étiquette du curseur est masquée en mode Analyse, la
         // ligne de lecture sous le profil la remplace (JournalAnalysisContent.AnalysisReadoutLine).
@@ -1442,7 +1442,7 @@ private fun photoMarkerIcon(context: Context, badgeText: String?): Drawable {
  *
  * RIC-185 : [interactive] à false pendant le mode placement d'une photo (voir
  * [PlacementModeOverlayRules.photoMarkersInteractive]) : le clic ne fait plus rien, symptôme de la
- * recette S22 où un pin photo sous le doigt prenait le toucher avant le marqueur de placement.
+ * défaillance constatée sur S22 où un pin photo sous le doigt prenait le toucher avant le marqueur de placement.
  */
 private fun photoMarker(
     mapView: MapView,
@@ -1458,8 +1458,8 @@ private fun photoMarker(
     marker.position = geoPoints[index]
     marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
     // Marqueur identique pour toutes les photos posées : le positionnement approximatif est
-    // signalé par les vignettes (bandeau, galerie), jamais par la carte. Décidé en revue de
-    // conception, et pour cause : ni l'opacité réduite ni le « ? » que portait le WIP ne se
+    // signalé par les vignettes (bandeau, galerie), jamais par la carte.
+    // Et pour cause : ni l'opacité réduite ni le « ? » que portait le WIP ne se
     // lisaient sur la carte, la première parce qu'elle demande un marqueur certain à côté pour
     // qu'il y ait quoi que ce soit à comparer, le second parce qu'il s'ajoutait à un marqueur déjà
     // petit. Le badge appartient à la photo, la carte se contente de situer.
@@ -1476,7 +1476,7 @@ private fun photoMarker(
  * PhotoPlacementDragControllerTest). Aucune dépendance osmdroid : seule
  * `TrackGeometry.nearestPointIndex` est pure, et c'est tout ce dont cette classe a besoin.
  *
- * Cause du gel remonté en recette (S22) : `onMarkerDrag` appelait `onDragged` à CHAQUE frame de
+ * Cause du gel remonté sur S22 : `onMarkerDrag` appelait `onDragged` à CHAQUE frame de
  * toucher brut, y compris quand l'index aimanté n'avait pas changé. Chaque appel écrit dans le
  * brouillon d'édition (JournalViewModel.updatePhotoPlacementPosition), ce qui recompose `photos`,
  * ce qui relance `renderTrack`, qui vide et reconstruit TOUS les overlays : l'instance de Marker
@@ -1548,8 +1548,8 @@ internal class PhotoPlacementDragController(
  * [PhotoPlacementDragController], ce listener ne fait plus que la traduire en mouvements du Marker.
  *
  * RIC-185 : le Marker est un [PhotoPlacementHitMarker], pas un Marker nu : sa zone de saisie
- * couvre le halo dessiné par [photoPlacementMarkerIcon], pas seulement le pin. Recette S22 du
- * 17/09 : un toucher dans le halo mais hors du petit rectangle du pin (Marker.hitTest par défaut,
+ * couvre le halo dessiné par [photoPlacementMarkerIcon], pas seulement le pin. Constat sur S22 :
+ * un toucher dans le halo mais hors du petit rectangle du pin (Marker.hitTest par défaut,
  * `mOrientedMarkerRect.contains(x, y)`, vérifié dans le bytecode) ratait le marqueur.
  */
 private fun photoPlacementMarker(
@@ -1656,7 +1656,7 @@ internal fun isWithinPlacementHalo(touchX: Float, touchY: Float, centerX: Int, c
 // RIC-185 : même motif que CursorDragMarker juste en dessous (hitTest élargi au-delà du rectangle
 // du pin), rayon différent : celui du halo dessiné par photoPlacementMarkerIcon
 // (photoPlacementHaloRadiusPx), pas un rayon fixe en dp. C'est ce qui manquait pour que la zone de
-// saisie du marqueur de placement couvre son halo visible (recette S22 du 17/09) : Marker.hitTest
+// saisie du marqueur de placement couvre son halo visible : Marker.hitTest
 // par défaut ne teste que mOrientedMarkerRect (le pin), jamais ce qui est dessiné par-dessus.
 private class PhotoPlacementHitMarker(
     private val owner: MapView,
@@ -2293,16 +2293,16 @@ private fun endpointMarkers(mapView: MapView, points: List<TrackPoint>): List<Ma
 }
 
 /**
- * RIC-139 (retouche recette) : une trace est-elle assez longue pour porter des flèches de
+ * RIC-139 : une trace est-elle assez longue pour porter des flèches de
  * direction.
  *
  * Ne filtre plus sur [TrackGeometry.isLoop]. Cette restriction, héritée de BIV-46, réservait les
  * flèches aux boucles (départ = arrivée) au motif que c'est là que le marqueur de départ/arrivée
- * confondu laisse la direction ambiguë. C'était en réalité la cause du bug remonté en recette
+ * confondu laisse la direction ambiguë. C'était en réalité la cause du bug remonté
  * (« aucune flèche sur le détail Journal d'un trek multi-jours ») : ce n'est PAS un défaut du
  * chemin de rendu multi-jours du Journal, [directionArrowMarkers] reçoit toujours `points`/
  * `geoPoints` déjà concaténés sur toute la trace (voir renderTrack, identique pour Planification) ;
- * la trace multi-jours testée en recette n'était simplement pas une boucle au sens global (elle ne
+ * la trace multi-jours testée n'était simplement pas une boucle au sens global (elle ne
  * revient pas à son point de départ), et une trace point-à-point mono-jour aurait exactement le
  * même sort avec l'ancien filtre. Le sens de parcours est utile sur n'importe quelle trace assez
  * longue pour s'y perdre en cours de route, boucle ou non ; l'ambiguïté départ/arrivée que

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- RIC-43 : la bulle du curseur. Disposition verticale depuis le retour de recette : distance et
+<!-- RIC-43 : la bulle du curseur. Disposition verticale : distance et
      altitude passent AU-DESSUS de la vignette, en une ligne compacte. Cote a cote, elles
      elargissaient la bulle d'une colonne de texte entiere pour deux valeurs courtes, alors que la
      vedette est la photo. -->

@@ -37,7 +37,7 @@ import org.robolectric.Shadows.shadowOf
  * RIC-157 : la montée en qualité de la visionneuse, côté décision et côté résolution.
  *
  * Ce que le rendu lui-même fait (la copie locale affichée d'abord, l'original en fondu par-dessus,
- * le zoom conservé) relève de l'œil et de la recette : ici on vérifie les deux choses qui se
+ * le zoom conservé) relève de l'œil et d'un essai sur appareil : ici on vérifie les deux choses qui se
  * décident en code, la photo qui mérite qu'on cherche, et ce que la recherche rend.
  */
 @RunWith(RobolectricTestRunner::class)

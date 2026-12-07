@@ -205,7 +205,7 @@ internal fun analysisModeAfter(current: Boolean, isEditing: Boolean, photoPlacem
     if (isEditing || photoPlacementActive) false else current
 
 /**
- * RIC-227 (décision de Seb du 15/10) : l'entrée « Détecter les bivouacs » du menu de la vue détail
+ * RIC-227 : l'entrée « Détecter les bivouacs » du menu de la vue détail
  * n'apparaît que hors de tout état où une sortie demanderait confirmation ou serait refusée :
  * ni en édition (brouillon de tags, de note ou de photos), ni en placement d'une photo, ni pendant
  * une opération photo. Un découpage recharge la vue détail comme une réouverture, ce qui
@@ -872,8 +872,8 @@ fun JournalScreen(
         )
     }
 
-    // RIC-43 : confirmation par dialogue plutôt qu'un simple snackbar (décidé en séance de
-    // conception) : jamais un lot de plus de quelques photos à la fois, la friction reste
+    // RIC-43 : confirmation par dialogue plutôt qu'un simple snackbar :
+    // jamais un lot de plus de quelques photos à la fois, la friction reste
     // acceptable. Ne touche jamais l'original côté galerie système, seulement la copie locale.
     photoDeleteTarget?.let {
         AlertDialog(
@@ -921,7 +921,7 @@ fun JournalScreen(
     // dialogue est ce qui donne son sens à cette attente au lieu d'une app qui semble figée.
     //
     // Un seul dialogue pour l'import et pour l'enregistrement, et non deux composants voisins :
-    // c'est la même attente vue par l'utilisateur, seul le titre change. La recette a montré que
+    // c'est la même attente vue par l'utilisateur, seul le titre change. L'usage a montré que
     // c'est l'import qui la fait vraiment vivre (il lit et recopie chaque fichier, quand
     // l'enregistrement se contente d'un renommage suivi d'un insert), alors qu'il n'avait qu'un
     // indicateur circulaire en marge du bandeau, sans compteur, et laissait la croix de l'écran
@@ -934,7 +934,7 @@ fun JournalScreen(
     // RIC-156 : le dialogue lui-même est passé dans ui/components, partagé avec la sauvegarde et la
     // restauration des Réglages, et gagne au passage l'anti-flash : un enregistrement ne portant
     // que sur une photo ou deux se boucle en quelques dizaines de millisecondes (~43 ms mesurées en
-    // recette) et faisait apparaître puis disparaître ce dialogue dans la même respiration. Le
+    // pratique) et faisait apparaître puis disparaître ce dialogue dans la même respiration. Le
     // drapeau qui verrouille l'écran (photoOperationInFlight plus haut) reste, lui, branché sur
     // l'état brut : rien de ce qui protège les données ne passe par l'anti-flash.
     BlockingProgressDialog(
@@ -2376,7 +2376,7 @@ internal fun ThreeStopJournalDetail(
         // besoin de sa position, que seule cette forme porte.
         var draftNote by remember(entry.id) { mutableStateOf(TextFieldValue(entry.note)) }
         // Déclaré ici et non dans la section notes : le focus du champ pilote aussi le repli de
-        // l'en-tête et du profil (RIC-100, décision 3.2), qui se joue bien plus haut dans l'arbre.
+        // l'en-tête et du profil (RIC-100), qui se joue bien plus haut dans l'arbre.
         var noteFocused by remember(entry.id) { mutableStateOf(false) }
         var newTagText by remember(entry.id) { mutableStateOf("") }
         var pendingExit by remember(entry.id) { mutableStateOf<(() -> Unit)?>(null) }
@@ -2524,7 +2524,7 @@ internal fun ThreeStopJournalDetail(
             }
         }
         val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
-        // RIC-100, décision 3.2 : clavier ouvert, la fenêtre de saisie des notes se réduit à
+        // RIC-100 : clavier ouvert, la fenêtre de saisie des notes se réduit à
         // trois lignes environ. L'en-tête et le profil occupent le haut du tiroir sans rien
         // apporter à la frappe : ils se replient pendant qu'on tape une note, et rendent leur
         // hauteur à la saisie. Chaque terme borne le repli à ce seul moment :
@@ -3257,7 +3257,7 @@ internal fun ThreeStopJournalDetail(
 /**
  * RIC-43 : ce qu'un appui sur « Ajouter » (bandeau Photos) doit produire.
  *
- * Signalé en recette : après un premier refus de la permission galerie, l'appui ne produisait plus
+ * Signalé sur appareil : après un premier refus de la permission galerie, l'appui ne produisait plus
  * rien, ni sélecteur, ni invite système, ni explication. Le code relançait pourtant bien la demande
  * à chaque fois, en pariant sur le retour immédiat d'Android (une demande refusée définitivement
  * rend la main sans afficher un pixel) pour rallumer l'état expliqué. Le pari tenait mal : cet état

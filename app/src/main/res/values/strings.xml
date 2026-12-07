@@ -2,7 +2,7 @@
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : strings-inventaire-v40-1.csv (inventaire de l'agent de pilotage,
+    Source : strings-inventaire-v40-1.csv (inventaire des textes,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
         python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/strings-inventaire-v40-1.csv

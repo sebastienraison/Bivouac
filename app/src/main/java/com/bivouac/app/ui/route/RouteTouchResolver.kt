@@ -14,7 +14,7 @@ enum class ShortPressAction {
     /** Fermer la boucle : le toucher tombe sur le départ. */
     CLOSE_LOOP,
 
-    /** Boucle fermée : l'appui court ne fait rien (Q46). */
+    /** Boucle fermée : l'appui court ne fait rien. */
     NOTHING,
 }
 

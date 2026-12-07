@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
  * MÊME traitement que le lancement à froid.
  *
  * Ce que ce fichier verrouille, en JVM, sans Activity ni Compose (le comportement réel sur
- * appareil, dialogue de choix d'univers RIC-104 compris, reste à la charge du pilotage sur
+ * appareil, dialogue de choix d'univers RIC-104 compris, reste à vérifier sur
  * appareil, voir le rapport) :
  *  - [Intent.extractGpxUris], le routage lui-même, utilisé identiquement par onCreate et
  *    onNewIntent : c'est ce partage qui garantit le « même traitement ».

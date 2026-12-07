@@ -95,7 +95,7 @@ internal fun brouterDialogKind(result: RoutingResult): BRouterDialogKind? = when
 
 /**
  * Le dialogue de l'entrée : « pas installé » si BRouter est absent, « pas prêt » s'il est présent
- * mais ne se lie pas (choix du pilotage : l'ouvrir est le remède plausible).
+ * mais ne se lie pas (l'ouvrir est le remède plausible).
  */
 internal fun brouterEntryDialogKind(availability: EngineAvailability): BRouterDialogKind? = when (availability) {
     EngineAvailability.NOT_INSTALLED -> BRouterDialogKind.NotInstalled
@@ -104,7 +104,7 @@ internal fun brouterEntryDialogKind(availability: EngineAvailability): BRouterDi
 }
 
 /**
- * Q47 : les chiffres du bandeau. Un total connu les remplace ; sans tronçon il n'y en a plus (avant
+ * Les chiffres du bandeau. Un total connu les remplace ; sans tronçon il n'y en a plus (avant
  * le premier total, la ligne est absente) ; sinon, pendant un calcul ou après un échec, les
  * derniers chiffres restent affichés ([previous]).
  */

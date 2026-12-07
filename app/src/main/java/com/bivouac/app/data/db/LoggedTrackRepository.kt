@@ -378,7 +378,7 @@ class LoggedTrackRepository(context: Context) {
     }
 
     /**
-     * Constat A de la recette : le hash de `logged_track` porte sur la concaténation des jours
+     * Constat A : le hash de `logged_track` porte sur la concaténation des jours
      * dans l'ordre, donc un fichier seul ne peut jamais correspondre à un trek de trois jours, et
      * le repli « doublon probable » ne rattrape pas non plus, le jour 1 partageant la date de
      * départ du trek entier mais pas sa distance. D'où cette comparaison jour à jour, qui n'est
@@ -1569,7 +1569,7 @@ class LoggedTrackRepository(context: Context) {
         // Deux requêtes pour toute la banque, contre une par trace plus un parsing complet de
         // chacun de ses fichiers auparavant. C'était la cause de la lenteur d'import : le coût ne
         // dépendait pas de ce qu'on importait mais du nombre de traces déjà en banque, donc il
-        // grossissait tout seul (constat B de la recette).
+        // grossissait tout seul (constat B).
         val daysByTrack = dao.getAllDays().groupBy { it.trackId }
 
         val aggregate = entries.fold(DaySegmentAggregate.EMPTY) { total, entry ->
@@ -1660,7 +1660,7 @@ class LoggedTrackRepository(context: Context) {
     // gap on a multi-day hike never gets counted as "elapsed walking time"; see
     // SpeedCalibrationCalculator's kdoc for why a real elapsed duration matters here.
     //
-    // Le plafond CursorWindow qui faisait planter ici (BIV-16 recette) est levé depuis RIC-62 :
+    // Le plafond CursorWindow qui faisait planter ici (BIV-16) est levé depuis RIC-62 :
     // le contenu vient d'un fichier, plus d'un Cursor. Le runCatching reste : un fichier manquant
     // ou un GPX corrompu ne doit pas couler la calibration des autres traces, même traitement
     // "silently skipped" qu'une trace sans horodatages exploitables.

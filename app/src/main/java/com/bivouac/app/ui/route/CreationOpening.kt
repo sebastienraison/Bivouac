@@ -10,7 +10,7 @@ data class BankMapView(val position: SavedMapPosition, val moved: Boolean)
  *
  * Depuis la banque de la Planification, carte visible ET déplacée ou zoomée par l'utilisateur
  * ([bankMoved]), la création s'ouvre sur cette vue ([bankView]). Sinon (carte restée sur sa vue par
- * défaut, écran vide sans carte donc [bankView] nul) : la règle Q48, la dernière position de création
+ * défaut, écran vide sans carte donc [bankView] nul) : la dernière position de création
  * ([lastCreation]), ou null au tout premier usage (cadrage par défaut de HikeMapView).
  */
 internal fun creationOpeningPosition(

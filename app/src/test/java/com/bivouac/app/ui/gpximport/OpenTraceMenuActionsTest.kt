@@ -138,7 +138,7 @@ class OpenTraceMenuActionsTest {
 
     // --- Lot Q : « Inverser le parcours » ---
 
-    // Recette du 12/11 : juste sous l'entrée de modification (ou sous Renommer quand il n'y en a pas),
+    // Juste sous l'entrée de modification (ou sous Renommer quand il n'y en a pas),
     // donc avant « Estimer l'altitude » et « Dupliquer ».
     @Test
     fun reverseComesJustBelowTheEditEntryForAnyTraceOfTwoPointsOrMore() {

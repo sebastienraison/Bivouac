@@ -759,7 +759,7 @@ class BivouacDatabaseMigrationTest {
     }
 
     // Base v9 sans aucune ligne dans banked_track/saved_track : le cas le plus courant en
-    // production (mesure pilotage : 3 lignes banked_track, 1 ligne saved_track sur l'ensemble du
+    // production (mesure : 3 lignes banked_track, 1 ligne saved_track sur l'ensemble du
     // parc). La migration ne doit ni planter ni laisser une table dans un état incohérent.
     @Test
     fun migrate9To10_withNoRows_leavesEmptyTablesUsable() {
@@ -1101,7 +1101,7 @@ class BivouacDatabaseMigrationTest {
      * MIGRATION_17_18).
      *
      * Ce que ce test doit prouver tient en deux points. D'abord que les photos déjà en base
-     * survivent intactes : l'appareil de recette porte une base réelle, et les ajustements sont
+     * survivent intactes : l'appareil de test porte une base réelle, et les ajustements sont
      * précisément le ticket où l'on serait tenté de recréer la table.
      *
      * Ensuite que les lignes existantes ressortent « sans aucun ajustement » : rotation à 0, quatre

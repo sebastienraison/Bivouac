@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * RIC-143 : la géométrie de l'éditeur « Ajuster ».
  *
- * Ce que ces tests tiennent, c'est la décision de conception du 2026-09-16 : un COIN met à
+ * Ce que ces tests tiennent, c'est le principe de conception : un COIN met à
  * l'échelle en conservant les proportions, un CÔTÉ recadre librement, et dans les deux cas le cadre
  * ne sort jamais de l'image ni ne descend sous sa taille minimale. Tout le reste de l'éditeur est
  * du dessin.

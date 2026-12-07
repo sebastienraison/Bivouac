@@ -63,7 +63,7 @@ class SettingsPreferences(private val context: Context) {
     // pauseFractionPercent = 0.0, valeur neutre "jamais réglé, aucune provision"), la toute
     // première fois que le mode Manuel est actif sans que l'utilisateur ait touché le curseur, la
     // provision doit valoir 15 %, légèrement au-dessus de la médiane réelle mesurée (12,9 %),
-    // choix délibérément prudent tranché par le pilotage (mieux vaut surestimer un peu la pause
+    // choix délibérément prudent (mieux vaut surestimer un peu la pause
     // par défaut que sous-estimer une durée de rando avec bivouac à la clé). Rien n'est écrit
     // proactivement : ce repli suffit à produire l'effet voulu dès la première lecture, exactement
     // comme MANUAL_SPEED/MANUAL_PENALTY se replient déjà sur SpeedCalibration.DEFAULT sans jamais

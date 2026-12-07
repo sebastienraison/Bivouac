@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-185 : recette S22 du 17/09, symptôme n°1 (« le marqueur à déplacer a un halo élargi dessiné,
+ * RIC-185 : symptôme n°1 constaté sur S22 (« le marqueur à déplacer a un halo élargi dessiné,
  * mais sa zone de saisie reste celle de l'icône du pin : un toucher dans le cercle mais hors du pin
  * le rate »).
  *
@@ -29,7 +29,7 @@ class PlacementHaloHitTestTest {
     fun unToucherDansLeHaloHorsDuPinRepondVrai() {
         // Décalage de 60 px du centre : bien au-delà d'un pin typique (quelques dizaines de px de
         // large), mais toujours sous le rayon du halo (90 px) : c'est exactement le point mort du
-        // bug remonté en recette.
+        // bug remonté.
         assertTrue(
             isWithinPlacementHalo(
                 touchX = centerX + 60f, touchY = centerY.toFloat(),

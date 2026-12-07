@@ -183,7 +183,7 @@ class SettingsFormattingLocaleTest {
     }
 
     /**
-     * Le compte de randos de la calibration n'était pas dans la liste du pilotage : c'est pourtant
+     * Le compte de randos de la calibration n'était pas dans la liste initiale : c'est pourtant
      * le MÊME selectedTrackCount que les boutons de sélection du Journal, il ne peut pas s'écrire
      * autrement d'un écran à l'autre (RIC-192). RIC-193 : la sélection porte sur des randos du
      * Journal, pas des traces GPX -- « traces »/« tracks » renommés en « randos »/« hikes ».

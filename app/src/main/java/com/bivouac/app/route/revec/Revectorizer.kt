@@ -58,7 +58,7 @@ sealed interface RevecEvent {
 data class RevecLeg(val mode: LegMode, val points: List<TrackPoint>, val ways: LegWays? = null)
 
 /**
- * Lot I (décisions de Seb du 09/11, Q160 et Q161) : les deux niveaux de revectorisation, calculés dans
+ * Lot I : les deux niveaux de revectorisation, calculés dans
  * la même série. Chacun porte son seuil d'acceptation : écart maximal (Hausdorff symétrique) au-delà
  * duquel un recalcul est refusé, puis zoomé ; c'est aussi le seuil de la fusion des lignes droites.
  */
@@ -169,12 +169,12 @@ sealed interface RevecResult {
     data class Aborted(val cause: RoutingResult) : RevecResult
 }
 
-/** Lot I : seuil d'acceptation du niveau « Au plus près de la trace » (Q161, 09/11). */
+/** Lot I : seuil d'acceptation du niveau « Au plus près de la trace ». */
 internal const val THRESHOLD_CLOSE_METERS = 30.0
 
 /**
  * Lot I : seuil d'acceptation du niveau « Par les sentiers », le défaut ; le seuil unique des lots G1
- * à H (décision 1, 09/11).
+ * à H.
  */
 internal const val THRESHOLD_TRAILS_METERS = 60.0
 
@@ -185,38 +185,38 @@ internal const val THRESHOLD_TRAILS_METERS = 60.0
 internal const val IDENTICAL_MAX_METERS = 15.0
 
 /**
- * Lot H (décision de Seb du 09/11) : un recalcul dont la géométrie fait moins de cette fraction de la
+ * Lot H : un recalcul dont la géométrie fait moins de cette fraction de la
  * longueur d'origine du tronçon est un échec (ligne droite, sans zoom), même sous le seuil d'écart.
  * Au banc du 09/11, 10 tronçons routés acceptés sur 731 avaient les deux bouts accrochés presque au
  * même nœud : géométrie de moins de la moitié de l'origine, écart de 41 à 60 m. Exemple relevé à la
- * recette (52 points, seuil 60 m) : 13 m de géométrie pour 63 m de trace, écart de 58,4 m, accepté
+ * mesure (52 points, seuil 60 m) : 13 m de géométrie pour 63 m de trace, écart de 58,4 m, accepté
  * avant ce critère et invisible sous le marqueur.
  */
 internal const val MIN_LENGTH_RATIO = 0.5
 
-/** Essai 1 : Douglas-Peucker large, peu de points d'appui (décision 3, 09/11). */
+/** Essai 1 : Douglas-Peucker large, peu de points d'appui. */
 internal const val FIRST_TOLERANCE_METERS = 50.0
 
 /** Essai 2, seulement si l'essai 1 a produit un tronçon droit : plus de points, tronçons plus courts. */
 internal const val SECOND_TOLERANCE_METERS = 25.0
 
 /**
- * Délai BRouter par appel, pour ce flux seulement (décision 4, 09/11) : au banc, deux tronçons de
+ * Délai BRouter par appel, pour ce flux seulement : au banc, deux tronçons de
  * glacier ont réussi en 11 et 16 s, un tronçon de 1,5 km a dépassé 60 s.
  */
 internal const val MAX_RUNNING_SECONDS = 20
 
 /**
- * Appels de zoom au plus par tronçon divergent (décision 2, deux passes) : passe 1, deux morceaux
+ * Appels de zoom au plus par tronçon divergent (deux passes) : passe 1, deux morceaux
  * routés autour du milieu droit ; passe 2, chacun d'eux redécoupé en deux morceaux routés.
  */
 internal const val ZOOM_CALLS_PER_LEG = 6
 
-/** Égalité de part droite entre les deux essais, en points de pourcentage (décision 3, 09/11). */
+/** Égalité de part droite entre les deux essais, en points de pourcentage. */
 internal const val SHARE_TIE_POINTS = 1.0
 
 /**
- * Le meilleur des deux essais (décision 3) : la plus faible part droite ; à égalité à
+ * Le meilleur des deux essais : la plus faible part droite ; à égalité à
  * [SHARE_TIE_POINTS] près, le moins de points d'appui ; à nombre égal, la plus faible part ; à part
  * égale, l'essai 1. Lot I : appliqué niveau par niveau.
  */
@@ -369,7 +369,7 @@ class Revectorizer(
                             } else {
                                 diverging += k to outcome.points
                             }
-                        // Échec, quel qu'en soit le motif : ligne droite, sans zoom (décision 2).
+                        // Échec, quel qu'en soit le motif : ligne droite, sans zoom.
                         CallOutcome.Failed -> legs[k] = listOf(RevecPiece(a, b, null))
                     }
                 }

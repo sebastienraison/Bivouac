@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 
 /**
- * RIC-227 (décision de Seb du 15/10) : un import en sorties séparées pose les questions « Bivouac
+ * RIC-227 : un import en sorties séparées pose les questions « Bivouac
  * détecté dans « nom » » APRÈS son rapport, pour les randos du lot restées à la version 0, et
  * applique les réponses rando par rando. Vraie base, vrais fichiers (Robolectric), même
  * infrastructure que JournalGpxImportExclusionTest.

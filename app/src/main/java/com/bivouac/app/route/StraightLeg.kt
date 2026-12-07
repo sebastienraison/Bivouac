@@ -40,7 +40,7 @@ internal const val STRAIGHT_STEP_METERS = 30.0
 
 /**
  * RIC-23 (lot F1) : construit un tronçon droit et demande au modèle de terrain l'altitude de ses
- * points intérieurs, en un appel. Les deux bouts restent sans altitude (décision 3 du 09/11 : aux
+ * points intérieurs, en un appel. Les deux bouts restent sans altitude (aux
  * jonctions, l'altitude BRouter gagne ; l'interpolation de TrackStats les résout depuis les
  * voisins).
  *
@@ -69,7 +69,7 @@ class StraightLegBuilder(
     }
 }
 
-/** RIC-23 (lot F1) : d'où vient l'altitude d'un tronçon droit calculé (décision 2 du 09/11). */
+/** RIC-23 (lot F1) : d'où vient l'altitude d'un tronçon droit calculé. */
 enum class StraightLegElevation {
     /** Au moins un point intérieur porte une altitude du modèle. */
     MODEL,

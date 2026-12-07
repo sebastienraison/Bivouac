@@ -15,7 +15,7 @@ data class BivouacRelocation(val trackPointIndices: List<Int>, val removedRanks:
 
 object BivouacRelocator {
 
-    /** Décision de Seb (Q59 a, Q67) : au-delà, le bivouac est retiré. */
+    /** Au-delà, le bivouac est retiré. */
     const val MAX_DISTANCE_METERS = 200.0
 
     /**

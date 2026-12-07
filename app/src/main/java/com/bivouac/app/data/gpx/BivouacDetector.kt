@@ -25,7 +25,7 @@ data class DetectedBivouac(
  * RIC-225 (lot 1 de la 2.7.0, conception RIC-222 / RIC-223) : détection des bivouacs dans les points
  * d'un fichier GPX.
  *
- * Règle, fixée par Seb le 14/10/2026 : un trou d'enregistrement d'au moins [MIN_GAP_SECONDS] (4 h)
+ * Règle : un trou d'enregistrement d'au moins [MIN_GAP_SECONDS] (4 h)
  * entre deux points consécutifs horodatés, qui touche la fenêtre de nuit de [NIGHT_START_HOUR] h à
  * [NIGHT_END_HOUR] h en heure locale du lieu, est un bivouac.
  *

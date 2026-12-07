@@ -53,7 +53,7 @@ internal fun PhotoTile(photo: LoggedTrackPhotoEntity, modifier: Modifier = Modif
     val context = LocalContext.current
     val file = remember(photo.filePath) { LoggedTrackPhotoStore.resolve(context, photo.filePath) }
     // RIC-143/144 : la vignette montre la zone recadrée et rien d'autre, comme s'il s'agissait d'une
-    // image à part entière (décision produit du 2026-09-16). Le recadrage n'est pas un état qu'on
+    // image à part entière. Le recadrage n'est pas un état qu'on
     // signale, c'est ce que la photo EST devenue : le bandeau, la grille, la bulle et la visionneuse
     // doivent donc toutes montrer la même chose, d'où la transformation commune.
     val adjustments = photo.adjustments

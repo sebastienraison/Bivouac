@@ -87,7 +87,7 @@ import kotlin.math.roundToInt
 // --- Constantes de mise en page (brief : "regroupées en un seul endroit") ---------------------------
 
 /**
- * Échelle et planchers de la frise, choisis par Seb au banc d'essai du 2026-09-29
+ * Échelle et planchers de la frise, choisis au banc d'essai du 2026-09-29
  * (`docs/pilotage/ric-146/banc-frise-2026-09-29.html`, version 6, "échelle intermédiaire" parmi
  * plusieurs essais sur les 103 randos de la sauvegarde utilisée pour la conception) : conception 2
  * section 5.4, ligne "Échelle de la frise".
@@ -113,7 +113,7 @@ internal object TimelineLayout {
      * RIC-212 (brief Partie A, "Hauteur : fixe, hors échelle de la frise") : hauteur du bloc
      * bivouac, entre deux jours. Il ne suit PAS [MINUTE_HEIGHT_DP] comme une phase ou une pause :
      * une nuit de 14h10 y ferait 1 326 dp (14h10 = 850 min × 1,56 dp/min), largement hors écran.
-     * Valeur : le plancher d'une phase ([PHASE_MIN_HEIGHT_DP]), décision du propriétaire pour la
+     * Valeur : le plancher d'une phase ([PHASE_MIN_HEIGHT_DP]) pour la
      * seconde passe : le bloc a le gabarit d'une phase courte, avec son logo de 24 dp (même taille
      * que le badge du mode Carnet, JournalScreen.kt) centré sur le trait de liaison de la nuit.
      */
@@ -252,8 +252,8 @@ internal fun timelineDayDurationSeconds(day: DayTimeline): Double = day.elapsedS
 // --- Nuit de bivouac entre deux jours -----------------------------------------------------------------
 
 /**
- * RIC-212 (brief Partie A, "Durée affichée", règle des 24 h substituée le 2026-09-29 par le fil de
- * pilotage à la "règle du lendemain" d'origine, note en tête de fonction) : durée de la nuit
+ * RIC-212 (brief Partie A, "Durée affichée", règle des 24 h substituée
+ * à la "règle du lendemain" d'origine, note en tête de fonction) : durée de la nuit
  * affichée au bloc bivouac entre les jours N et N+1, écart entre le dernier point horodaté du jour
  * N ([arrival]) et le premier point horodaté du jour N+1 ([departure]). Fonction pure (aucune
  * dépendance Compose, aucun fuseau : la comparaison ne porte que sur l'écart entre les deux
@@ -261,7 +261,7 @@ internal fun timelineDayDurationSeconds(day: DayTimeline): Double = day.elapsedS
  *
  * `null` dans tous les cas où le brief demande "le logo seul, sans texte" : un horodatage manquant
  * d'un côté ou de l'autre, un écart nul ou négatif, ou un écart de 24 h ou plus (raison du
- * changement de règle, pilotage du 2026-09-29 : une arrivée après minuit suivie d'un départ le
+ * changement de règle : une arrivée après minuit suivie d'un départ le
  * matin même doit afficher sa durée, ce que l'ancienne comparaison de dates locales empêchait).
  */
 internal fun bivouacNightDurationSeconds(arrival: Instant?, departure: Instant?): Double? {
@@ -411,7 +411,7 @@ private fun TimelinePaceChip(paceClass: Int?, paceDeltaPercent: Int?, color: Col
 /**
  * Titre d'une phase ("Descente · 1,3 km · −127 m") et texte du bloc bivouac ("13h10 au bivouac") :
  * un seul composable pour que les deux gardent le même style, la même graisse et la même couleur
- * (décision du propriétaire, RIC-212 seconde passe). La couleur est celle du contenu, non forcée.
+ * (RIC-212 seconde passe). La couleur est celle du contenu, non forcée.
  */
 @Composable
 private fun TimelineHeadlineText(text: String, modifier: Modifier = Modifier) {
@@ -628,7 +628,7 @@ private fun ShortPausesNote(shortPauses: List<ShortTimelinePause>, link: Boolean
 /**
  * RIC-212 (brief Partie A, troisième passe) : le bloc bivouac entre deux jours affichés, à hauteur
  * fixe, hors échelle du temps ([TimelineLayout.BIVOUAC_ROW_HEIGHT_DP]), sans fond ni hachures : le
- * fond de la frise (décision du propriétaire, "enlève les hachures pour le bivouac"). À la place du
+ * fond de la frise. À la place du
  * rond de pause, le logo du mode Carnet (JournalScreen.kt, ReadOnlyBivouacRow), avec sa teinte
  * habituelle (un Image, pas un Icon teinté : le vectoriel porte ses propres couleurs), posé sur le
  * trait de liaison de la nuit. Ce trait est dessiné par la ligne pleine largeur elle-même

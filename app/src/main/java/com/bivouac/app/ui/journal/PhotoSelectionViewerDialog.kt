@@ -55,7 +55,7 @@ import com.bivouac.app.R
  * c'est le même état, pas une copie.
  *
  * RIC-182 : la bascule se fait par un tap sur la photo elle-même, plus de bandeau ni de case à
- * cocher au bas de l'écran (décision produit : un geste direct sur ce qu'on regarde, plutôt qu'une
+ * cocher au bas de l'écran (un geste direct sur ce qu'on regarde, plutôt qu'une
  * zone dédiée qui oblige à viser en bas). Le tap est posé par [ZoomableAsyncPhoto] via son
  * paramètre `onTap`, dans un `pointerInput` distinct de celui du pincement : le pincement, le
  * panoramique une fois zoomé et le balayage du pager continuent de fonctionner sans le déclencher,

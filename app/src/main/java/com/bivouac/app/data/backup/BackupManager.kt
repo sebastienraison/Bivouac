@@ -51,7 +51,7 @@ data class RestoreProgress(val phase: RestorePhase, val done: Int, val total: In
  * the Journal's photos (filesDir/photos, RIC-43),
  * zipped via SAF so the destination can be anywhere the system document picker reaches (Drive,
  * Nextcloud, local storage...). Deliberately not a structured export: this is a byte-for-byte
- * safety net for aggressive test sessions and real-device recette, not a portable/partial format:
+ * safety net for aggressive test sessions and real-device testing, not a portable/partial format:
  * see BIV-21 for the curated per-trace GPX export that already covers that need.
  */
 object BackupManager {

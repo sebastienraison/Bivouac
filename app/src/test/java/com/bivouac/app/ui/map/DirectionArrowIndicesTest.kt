@@ -53,7 +53,7 @@ class DirectionArrowIndicesTest {
         val placed = indices(xs, ys)
 
         assertTrue("une trace traversant l'écran doit porter plusieurs flèches", placed.size >= 3)
-        // Espacement attendu : un tiers de 1000 px (retouche recette, RIC-139 : 25 % faisait trop
+        // Espacement attendu : un tiers de 1000 px (RIC-139 : 25 % faisait trop
         // dense, environ trois flèches par largeur d'écran visées au lieu de quatre). Les positions
         // sont les x eux-mêmes ici.
         placed.zipWithNext().forEach { (a, b) ->

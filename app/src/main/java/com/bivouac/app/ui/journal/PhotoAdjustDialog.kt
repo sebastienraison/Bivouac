@@ -73,7 +73,7 @@ import com.bivouac.app.data.photo.adjustments
  *
  * Écrit à la main plutôt que pris sur étagère : la bibliothèque évaluée en conception ne savait pas
  * faire cohabiter le geste des coins (homothétie) et celui des côtés (libre), qui est justement la
- * décision produit de ce lot.
+ * nouveauté de ce lot.
  */
 @Composable
 internal fun PhotoAdjustDialog(

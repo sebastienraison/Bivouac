@@ -11,7 +11,7 @@ import kotlin.math.min
  * La composable ne fait que dessiner et router les gestes : ce qu'un doigt fait au cadre se décide
  * ici, où ça se teste sans monter d'écran. C'est la partie qui a des règles (proportions conservées
  * ou non, taille minimale, cadre toujours contenu dans l'image), et donc la partie où une erreur ne
- * se voit pas forcément à l'œil nu en recette.
+ * se voit pas forcément à l'œil nu sur appareil.
  *
  * Tout est en PIXELS de l'écran, dans le repère du conteneur qui affiche l'image : c'est la seule
  * unité où « 44 dp de cible tactile » et « ne pas sortir de l'image » veulent dire quelque chose.
@@ -30,7 +30,7 @@ data class CropFrame(val left: Float, val top: Float, val right: Float, val bott
 /**
  * Les huit prises du cadre.
  *
- * Décision du propriétaire (2026-09-16), et c'est le cœur du geste : un COIN met le cadre à
+ * C'est le cœur du geste : un COIN met le cadre à
  * l'échelle en conservant ses proportions, un CÔTÉ ne bouge qu'une dimension. Les deux gestes
  * cohabitent sur le même cadre, sans mode à choisir, sans ratio prédéfini. C'est ce mode mixte qui
  * a fait écarter la bibliothèque évaluée en conception : elle ne savait faire que l'un ou l'autre.

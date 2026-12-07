@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-185 : reproduction et correction de la recette S22 du 17/09 (« le marqueur à déplacer a un
+ * RIC-185 : reproduction et correction d'un défaut constaté sur S22 (« le marqueur à déplacer a un
  * halo élargi mais sa zone de saisie reste celle du pin, et les autres marqueurs/le tap de trace
  * prennent le toucher à sa place »).
  *

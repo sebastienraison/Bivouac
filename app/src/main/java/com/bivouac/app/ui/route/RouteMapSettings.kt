@@ -19,7 +19,7 @@ internal data class RouteMapStart(val layer: MapLayer, val position: SavedMapPos
 /**
  * RIC-23 : les préférences de la carte de création : la couche active, la MÊME que dans le reste de
  * l'app (mêmes préférences, même repli hors Satellite quand les fonctions non libres sont
- * désactivées que GpxImportViewModel), et la dernière position (Q48, décidée par Seb le 07/11).
+ * désactivées que GpxImportViewModel), et la dernière position.
  */
 internal class RouteMapSettings(context: Context) {
     private val appContext = context.applicationContext

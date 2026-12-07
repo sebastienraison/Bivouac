@@ -79,7 +79,7 @@ fun UniverseChoiceDialog(
  *
  * Le constat qui la motive vient du test communautaire F-Droid : partager trois fichiers vers
  * Bivouac puis choisir « Planification » ouvrait le premier et jetait les deux autres sans un mot.
- * Option la plus sobre retenue par le pilotage : refuser le choix, plutôt qu'agrandir la
+ * Option la plus sobre retenue : refuser le choix, plutôt qu'agrandir la
  * Planification au multi-fichiers (ce qu'elle ne sait pas faire) ou avertir après coup.
  */
 object UniverseChoice {

@@ -7,10 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RIC-174 : reproduction et correction du gel du glissement de repositionnement remonté en
- * recette sur S22 (« le marqueur bouge de quelques pixels puis se fige jusqu'au relâchement »).
+ * RIC-174 : reproduction et correction du gel du glissement de repositionnement remonté
+ * sur S22 (« le marqueur bouge de quelques pixels puis se fige jusqu'au relâchement »).
  *
- * Hypothèse du pilotage, CONFIRMÉE en isolant [PhotoPlacementDragController.onDrag] : avant ce
+ * Hypothèse, CONFIRMÉE en isolant [PhotoPlacementDragController.onDrag] : avant ce
  * correctif, `photoPlacementMarker` appelait `onDragged` à chaque frame de toucher brut (voir
  * l'historique git de HikeMapView.kt), pas seulement quand l'index aimanté changeait. Chaque appel
  * écrit dans le brouillon d'édition, ce qui recompose HikeMapView et relance `renderTrack`, qui
@@ -63,7 +63,7 @@ class PhotoPlacementDragControllerTest {
     }
 
     /**
-     * Le cœur de la cause remontée en recette : deux frames de toucher brut qui s'aimantent au
+     * Le cœur de la cause remontée : deux frames de toucher brut qui s'aimantent au
      * MÊME point de trace ne doivent déclencher qu'UNE seule écriture dans le brouillon, pas une
      * par frame. Avant ce correctif, chaque frame appelait onDragged sans condition.
      */

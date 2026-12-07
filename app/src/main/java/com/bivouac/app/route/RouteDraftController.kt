@@ -89,7 +89,7 @@ class RouteDraftController(
 
     /**
      * Pose un point à la fin ; à partir du 2e, un tronçon par les sentiers le relie au précédent.
-     * Refusé quand la boucle est fermée (Q46) : pour prolonger, on annule la fermeture.
+     * Refusé quand la boucle est fermée : pour prolonger, on annule la fermeture.
      */
     fun addPoint(point: RoutePoint): Boolean {
         val d = _draft.value
@@ -106,7 +106,7 @@ class RouteDraftController(
 
     /**
      * Insère [point] dans le tronçon [legIndex], qui devient deux tronçons recalculés.
-     * Les deux moitiés gardent le mode du tronçon coupé (Q44, décision de Seb du 07/11 : un point inséré dans un tronçon droit donne deux tronçons droits)
+     * Les deux moitiés gardent le mode du tronçon coupé (un point inséré dans un tronçon droit donne deux tronçons droits)
      * et, lot R1b, son itinéraire.
      */
     fun insertPoint(legIndex: Int, point: RoutePoint): Boolean {
@@ -123,7 +123,7 @@ class RouteDraftController(
 
     /**
      * Déplace le point [index] ; ses tronçons voisins (un ou deux) sont recalculés, mode gardé.
-     * Boucle fermée (Q45) : le départ et l'arrivée ne font qu'un seul point pour l'utilisateur,
+     * Boucle fermée : le départ et l'arrivée ne font qu'un seul point pour l'utilisateur,
      * déplacer l'un déplace les deux, le premier et le dernier tronçon sont recalculés, la boucle
      * reste fermée, et l'action s'annule en une fois.
      */
@@ -152,7 +152,7 @@ class RouteDraftController(
     /**
      * Supprime le point [index]. Point intérieur : ses deux tronçons voisins deviennent un seul,
      * recalculé, par les sentiers, dans le mode en cours. Extrémité : son tronçon disparaît avec lui.
-     * Boucle fermée (Q45) : supprimer le départ ou l'arrivée, qui ne font qu'un pour l'utilisateur,
+     * Boucle fermée : supprimer le départ ou l'arrivée, qui ne font qu'un pour l'utilisateur,
      * retire le point de fermeture (le dernier) avec son tronçon ; la boucle est rouverte.
      */
     fun deletePoint(rawIndex: Int): Boolean {

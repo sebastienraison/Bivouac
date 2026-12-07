@@ -92,7 +92,7 @@ class PhotoAdjustmentsTest {
 
     @Test
     fun `le cadre suit l'image quand on la tourne, il n'est jamais reinitialise`() {
-        // Décidé en conception : recadrer puis redresser est un enchaînement naturel, perdre le
+        // Recadrer puis redresser est un enchaînement naturel, perdre le
         // cadre au passage serait une punition.
         val adjustments = PhotoAdjustments(cropRect = NormalizedCropRect(0.125f, 0.25f, 0.625f, 0.875f))
 

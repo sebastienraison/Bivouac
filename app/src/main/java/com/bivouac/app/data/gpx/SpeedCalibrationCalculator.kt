@@ -30,11 +30,11 @@ object SpeedCalibrationCalculator {
     data class Sample(val distanceMeters: Double, val elevationGainMeters: Double, val elapsedHours: Double)
 
     /** Ce que l'estimateur a réellement pu faire : utile pour ce que l'IHM raconte à l'utilisateur
-     * (point ouvert pour le pilotage, voir CR_RIC109_IMPLEMENTATION.md : généraliser à tous les cas
+     * (point ouvert, voir CR_RIC109_IMPLEMENTATION.md : généraliser à tous les cas
      * de repli le message que SettingsScreen affiche déjà pour selectedTrackCount == 1). */
     data class Result(val calibration: SpeedCalibration, val fittedPenalty: Boolean, val note: String = "")
 
-    // UI-level gate (BIV-16 recette) for Auto (whole Journal) and Sélection (confirmed subset):
+    // UI-level gate (BIV-16) for Auto (whole Journal) and Sélection (confirmed subset):
     // below this, there's no meaningful calibration to compute, so the segmented control disables
     // that mode entirely. Volontairement conservé à sa valeur d'origine malgré des seuils de repli
     // par segments plus fins (MIN_FLAT_SEGMENTS etc. ci-dessous) : c'est un pré-filtre IHM, pas la

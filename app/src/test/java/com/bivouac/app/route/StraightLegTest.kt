@@ -111,7 +111,7 @@ class StraightLegTest {
         assertEquals(StraightLegElevation.MODEL, h.draft.straightLegElevation(0))
     }
 
-    // --- Classement (décision 2) ---
+    // --- Classement ---
 
     private fun tp(p: RoutePoint, e: Double?) = TrackPoint(p.latitude, p.longitude, e, null)
 

@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 /**
  * RIC-149 : on ne quitte pas la trace ouverte pendant qu'une opération photo est en vol.
  *
- * Signalé en recette sur l'import : pendant la copie des photos choisies vers le transit (plusieurs
+ * Signalé à l'import : pendant la copie des photos choisies vers le transit (plusieurs
  * secondes sur un lot réel), la croix de l'en-tête fermait tout sans un mot, emportant un travail
  * en cours sur des fichiers.
  *

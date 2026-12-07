@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * RIC-178 : le menu Position, option C décidée par Seb. Une seule entrée « retour à la position
+ * RIC-178 : le menu Position, option C. Une seule entrée « retour à la position
  * automatique », dont le libellé/l'absence/le grisage suivent [PhotoPositionCorrelator.correlate]
  * rejoué sur les métadonnées d'origine de la photo. Voir PhotoViewerDialog.autoPositionMenuEntry,
  * fonction pure testée ici comme [PhotoViewerRemovalIndexTest] et [PhotoCropGeometryTest] : pas de

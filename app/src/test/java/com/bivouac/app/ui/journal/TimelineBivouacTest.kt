@@ -12,10 +12,10 @@ import org.junit.Test
  * index du repère touché ([bivouacMarkerLocalIndex]) et nombre de blocs selon le nombre de jours
  * AFFICHÉS ([bivouacBlockCount]).
  *
- * Règle des 24 h (substituée le 2026-09-29 par le fil de pilotage à la "règle du lendemain"
+ * Règle des 24 h (substituée à la "règle du lendemain"
  * d'origine du brief, qui comparait des dates locales) : la durée s'affiche si et seulement si
  * l'écart entre arrivée et départ est strictement entre 0 et 24 h, quel que soit le fuseau ou le
- * passage de minuit. Les cas ci-dessous reprennent exactement ceux demandés par le pilotage.
+ * passage de minuit. Les cas ci-dessous reprennent exactement les cas attendus.
  */
 class TimelineBivouacTest {
 
@@ -31,7 +31,7 @@ class TimelineBivouacTest {
     fun uneArriveeApresMinuitSuivieDUnDepartLeMatinMemeAfficheSaDuree() {
         // Arrivée 00h30, départ 6h30 le même jour calendaire : 6 h, la règle des 24 h l'affiche
         // (c'est précisément le cas que l'ancienne "règle du lendemain" excluait à tort, raison du
-        // changement de règle par le pilotage du 2026-09-29).
+        // changement de règle).
         val arrival = Instant.parse("2026-07-02T00:30:00Z")
         val departure = Instant.parse("2026-07-02T06:30:00Z")
         assertEquals(6 * 3_600.0, bivouacNightDurationSeconds(arrival, departure)!!, 0.001)

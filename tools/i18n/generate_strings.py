@@ -58,7 +58,7 @@ FIXED_ENTRIES = [
 ]
 
 # Cle a NE PAS generer : bilan_month_initials_array porte les 12 initiales de mois de l'axe du
-# graphique de progression du Bilan (J F M A M J J A S O N D). Note pilotage explicite (relecture
+# graphique de progression du Bilan (J F M A M J J A S O N D). Note explicite (relecture
 # RIC-187) : pas de ressource <string-array>, Month.getDisplayName(TextStyle.NARROW, locale) donne
 # directement l'initiale localisee (java.time, disponible des minSdk 26). Tranche au lot 0, geree
 # cote Kotlin dans bilan/BilanFormatting.kt (monthInitial), jamais generee ici.
@@ -235,7 +235,7 @@ HEADER_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
 <!--
     FICHIER GENERE, NE PAS EDITER A LA MAIN.
 
-    Source : {source} (inventaire de l'agent de pilotage,
+    Source : {source} (inventaire des textes,
     RIC-24/RIC-187). Toute correction se fait dans l'inventaire, puis :
 
         python3 tools/i18n/generate_strings.py <dossier de l'inventaire>/{source}

@@ -10,7 +10,7 @@ import java.time.ZoneId
  * ([ofStartAndElapsed], depuis les colonnes de logged_track_day). Les deux passent par [ofBounds] :
  * une seule règle.
  *
- * Décision de Seb (22/10) : un jour est daté par son premier ET son dernier point horodaté. Les
+ * Un jour est daté par son premier ET son dernier point horodaté. Les
  * dates d'une rando sont l'union, par jour, de ces deux dates. Jusqu'ici seule la date du premier
  * point comptait : un jour qui finit le lendemain (fichier gardé en une journée par « Pause », nuit
  * de moins de quatre heures) n'affichait que sa date de début, « 31 décembre 2025 » pour une sortie
@@ -35,7 +35,7 @@ object TrekDayDates {
      * Les dates d'une rando pour la liste du Journal, qui n'a pas les points : une paire
      * (startedAtMillis, elapsedSeconds) par jour, colonnes de logged_track_day, dans [zone].
      *
-     * La fin du jour est dérivée, sans colonne dédiée (pilotage, 22/10) : startedAtMillis +
+     * La fin du jour est dérivée, sans colonne dédiée : startedAtMillis +
      * elapsedSeconds. Nulle si l'une des deux manque (jour sans horodatage, jour d'un seul point,
      * dernier point sans heure, jour pas encore rattrapé) : le jour garde alors sa seule date de
      * début, comme avant ce ticket. Ces deux colonnes sont déjà remplies sur toutes les lignes
