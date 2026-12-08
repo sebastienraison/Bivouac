@@ -64,7 +64,7 @@ class DirectionArrowEligibilityTest {
         val distanceStartToFinishMeters =
             (multiDayTrack.last().latitude - multiDayTrack.first().latitude) * metersPerDegreeLat
         assertTrue(
-            "ce trek doit être franchement point-à-point pour reproduire le symptôme de recette",
+            "ce trek doit être franchement point-à-point pour reproduire le symptôme constaté sur appareil",
             distanceStartToFinishMeters > 500.0,
         )
         assertFalse(

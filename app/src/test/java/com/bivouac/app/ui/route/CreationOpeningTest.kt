@@ -20,7 +20,7 @@ class CreationOpeningTest {
     }
 
     @Test
-    fun `banque non deplacee, la derniere position de creation Q48`() {
+    fun `banque non deplacee, la derniere position de creation`() {
         assertEquals(last, creationOpeningPosition(bank, bankMoved = false, lastCreation = last))
     }
 
